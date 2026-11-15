@@ -35,12 +35,21 @@ export async function toggleWatchlistAction(item: { slug: string; title: string;
   });
 }
 
-export async function addCommentAction(target: string, text: string) {
+const okId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
+
+export async function addCommentAction(target: string, text: string, parentId?: string) {
   if (!okTarget(target)) throw new Error("bad target");
+  if (parentId && !okId(parentId)) throw new Error("bad parent");
   const u = await requireUser();
   const body = String(text).trim().slice(0, 1000);
   if (!body) throw new Error("empty");
-  return store.addComment(u.email, target, body, { name: u.name, image: u.image });
+  return store.addComment(u.email, target, body, { name: u.name, image: u.image }, parentId);
+}
+
+export async function toggleCommentLikeAction(target: string, commentId: string) {
+  if (!okTarget(target) || !okId(commentId)) throw new Error("bad input");
+  const u = await requireUser();
+  return store.toggleCommentLike(target, commentId, u.email);
 }
 
 export async function deleteCommentAction(target: string, id: string) {

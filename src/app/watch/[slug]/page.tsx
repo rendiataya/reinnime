@@ -73,6 +73,7 @@ async function Like({ target, animeSlug }: { target: string; animeSlug?: string 
 }
 
 async function CommentsSection({ target }: { target: string }) {
-  const [me, comments] = await Promise.all([getMe(), getComments(target)]);
+  const me = await getMe();
+  const comments = await getComments(target, me?.uid);
   return <Comments target={target} initial={comments} me={publicMe(me)} />;
 }

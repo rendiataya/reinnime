@@ -102,8 +102,43 @@ async function loadJson<T>(path: string, revalidate = 3600): Promise<T | null> {
   }
 }
 
+const decode = (s: string) => cheerio.load(`<p>${s}</p>`)("p").text();
+
+/**
+ * Every episode of a series. Episodes are WP posts in a per-anime category, so we look up
+ * the category from one known episode, then page through it 100 at a time (in parallel).
+ */
+async function allEpisodesOf(anyEpisodeSlug: string): Promise<Episode[] | null> {
+  const post = await loadJson<{ categories: number[] }[]>(
+    `/wp-json/wp/v2/posts?_fields=categories&slug=${encodeURIComponent(anyEpisodeSlug)}`,
+    1800,
+  );
+  const cat = post?.[0]?.categories?.[0];
+  if (!cat) return null;
+  const info = await loadJson<{ count: number }>(`/wp-json/wp/v2/categories/${cat}?_fields=count`, 1800);
+  const pages = Math.min(30, Math.ceil((info?.count || 0) / 100));
+  if (!pages) return null;
+  const chunks = await Promise.all(
+    Array.from({ length: pages }, (_, i) =>
+      loadJson<{ slug: string; title: { rendered: string }; date: string }[]>(
+        `/wp-json/wp/v2/posts?categories=${cat}&per_page=100&page=${i + 1}&_fields=slug,title,date`,
+        1800,
+      ),
+    ),
+  );
+  return chunks.flat().filter(Boolean).map((p) => {
+    const title = clean(decode(p!.title.rendered));
+    return {
+      slug: p!.slug,
+      title,
+      number: title.match(/Episode\s*([\d.]+)/i)?.[1] || "",
+      date: new Date(p!.date).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }),
+    };
+  });
+}
+
 /** Featured image per episode slug via the WordPress REST API (max 100 slugs per call). */
-async function episodeThumbs(slugs: string[]): Promise<Record<string, string>> {
+export async function episodeThumbs(slugs: string[]): Promise<Record<string, string>> {
   if (!slugs.length) return {};
   const posts = await loadJson<{ slug: string; featured_media: number }[]>(
     `/wp-json/wp/v2/posts?per_page=100&_fields=slug,featured_media&slug=${slugs.map(encodeURIComponent).join(",")}`,
@@ -301,9 +336,15 @@ export async function getAnime(slug: string): Promise<AnimeDetail | null> {
     if (label && value) info.push({ label, value });
   });
 
-  // thumbnails for the newest 100 episodes (list is newest-first)
-  const thumbs = await episodeThumbs(episodes.slice(0, 100).map((e) => e.slug)).catch(() => ({}) as Record<string, string>);
-  for (const e of episodes) e.image = (thumbs as Record<string, string>)[e.slug] || undefined;
+  // The source page caps the list at 100 — fetch the full list from the WP category instead.
+  if (episodes.length >= 100) {
+    const all = await allEpisodesOf(episodes[0].slug).catch(() => null);
+    if (all && all.length > episodes.length) {
+      const known = new Set(all.map((e) => e.slug));
+      episodes.splice(0, episodes.length, ...all, ...episodes.filter((e) => !known.has(e.slug)));
+      episodes.sort((a, b) => (Number(b.number) || 0) - (Number(a.number) || 0));
+    }
+  }
 
   const batchHref = main.find('a[href*="/batch/"]').attr("href");
   return {

@@ -11,6 +11,7 @@ type Store = {
   srem(k: string, v: string): Promise<unknown>;
   sismember(k: string, v: string): Promise<number | boolean>;
   scard(k: string): Promise<number>;
+  smembers(k: string): Promise<string[]>;
   hset(k: string, v: Record<string, string | number>): Promise<unknown>;
   hdel(k: string, f: string): Promise<unknown>;
   hgetall(k: string): Promise<Record<string, unknown> | null>;
@@ -35,6 +36,7 @@ function memory(): Store {
     async srem(k, v) { set(k).delete(v); },
     async sismember(k, v) { return set(k).has(v); },
     async scard(k) { return set(k).size; },
+    async smembers(k) { return [...set(k)]; },
     async hset(k, v) { for (const [f, x] of Object.entries(v)) hash(k).set(f, String(x)); },
     async hdel(k, f) { hash(k).delete(f); },
     async hgetall(k) { return m.has(k) ? Object.fromEntries(hash(k)) : null; },
@@ -217,35 +219,106 @@ export async function saveAnimeMeta(m: AnimeMeta) {
   await db.hset("meta:anime", { [m.slug]: JSON.stringify(m) });
 }
 
-/* ---------- comments ---------- */
-type StoredComment = { id: string; uid?: string; user?: string; name: string; image?: string; text: string; at: number };
-export type Comment = { id: string; uid: string; name: string; image?: string; text: string; at: number; level: number; dev: boolean };
+/* ---------- comments (with replies + likes) ---------- */
+type StoredComment = {
+  id: string;
+  uid?: string;
+  user?: string; // legacy: email
+  parentId?: string;
+  replyTo?: string; // display name being answered (for "@name")
+  name: string;
+  image?: string;
+  text: string;
+  at: number;
+};
+export type Comment = {
+  id: string;
+  uid: string;
+  parentId?: string;
+  replyTo?: string;
+  name: string;
+  image?: string;
+  text: string;
+  at: number;
+  level: number;
+  dev: boolean;
+  likes: number;
+  liked: boolean;
+  replies: Comment[];
+};
 
-/** Comments enriched with each author's *current* name, avatar, level and DEV flag. */
-export async function getComments(target: string): Promise<Comment[]> {
-  const raw = (await db.lrange(`cm:${target}`, 0, 199)).map((v) => parse<StoredComment>(v));
-  const list = raw.map((c) => ({ ...c, uid: c.uid || (c.user ? uidOf(c.user) : "anon") }));
-  const profiles = await getProfiles(list.map((c) => c.uid));
-  return list.map((c) => {
-    const p = profiles[c.uid];
+const MAX_COMMENTS = 500;
+const ownerOf = (c: StoredComment) => c.uid || (c.user ? uidOf(c.user) : "anon");
+
+/**
+ * Top-level comments (newest first), each with its replies (oldest first). Author name,
+ * avatar, level and DEV flag are looked up live; like counts come from one hash and the
+ * viewer's own likes from one set, so this is a handful of Redis calls regardless of size.
+ */
+export async function getComments(target: string, viewerUid?: string): Promise<Comment[]> {
+  const [rawList, counts, mine] = await Promise.all([
+    db.lrange(`cm:${target}`, 0, MAX_COMMENTS - 1),
+    db.hgetall(`cml:${target}`),
+    viewerUid ? db.smembers(`cmu:${target}:${viewerUid}`) : Promise.resolve([] as string[]),
+  ]);
+  const raw = rawList.map((v) => parse<StoredComment>(v));
+  const profiles = await getProfiles(raw.map(ownerOf));
+  const liked = new Set(mine);
+
+  const all = raw.map((c): Comment => {
+    const uid = ownerOf(c);
+    const p = profiles[uid];
     return {
       id: c.id,
-      uid: c.uid,
+      uid,
+      parentId: c.parentId,
+      replyTo: c.replyTo,
       text: c.text,
       at: c.at,
       name: p?.name && p.name !== "User" ? p.name : c.name,
       image: p?.image || c.image,
       level: p?.level || 1,
       dev: !!p?.dev,
+      likes: Math.max(0, Number(counts?.[c.id] || 0)),
+      liked: liked.has(c.id),
+      replies: [],
     };
   });
+  const byId = new Map(all.map((c) => [c.id, c]));
+  const top: Comment[] = [];
+  for (const c of all) {
+    const parent = c.parentId ? byId.get(c.parentId) : undefined;
+    if (parent) parent.replies.push(c);
+    else if (!c.parentId) top.push(c);
+  }
+  for (const c of top) c.replies.sort((a, b) => a.at - b.at);
+  return top;
 }
 
-export async function addComment(email: string, target: string, text: string, fallback: { name?: string | null; image?: string | null }) {
+export async function addComment(
+  email: string,
+  target: string,
+  text: string,
+  fallback: { name?: string | null; image?: string | null },
+  parentId?: string,
+) {
   const uid = uidOf(email);
+  let parent: StoredComment | undefined;
+  let replyTo: string | undefined;
+  if (parentId) {
+    const raw = (await db.lrange(`cm:${target}`, 0, MAX_COMMENTS - 1)).map((v) => parse<StoredComment>(v));
+    const hit = raw.find((c) => c.id === parentId);
+    if (!hit) throw new Error("parent not found");
+    // replies are one level deep: answering a reply attaches to its top-level comment
+    parent = hit.parentId ? raw.find((c) => c.id === hit.parentId) || hit : hit;
+    const who = (await getProfiles([ownerOf(hit)]))[ownerOf(hit)];
+    replyTo = who?.name && who.name !== "User" ? who.name : hit.name;
+  }
   const stored: StoredComment = {
     id: crypto.randomUUID(),
     uid,
+    parentId: parent?.id,
+    replyTo: parent ? replyTo : undefined,
     name: fallback.name || "User",
     image: fallback.image || undefined,
     text,
@@ -254,19 +327,33 @@ export async function addComment(email: string, target: string, text: string, fa
   await db.lpush(`cm:${target}`, JSON.stringify(stored));
   await db.hincrby(`u:${uid}`, "comments", 1);
   const p = await getProfile(email, fallback);
-  return { id: stored.id, uid, text, at: stored.at, name: p.name, image: p.image, level: p.level, dev: p.dev } satisfies Comment;
+  return {
+    id: stored.id, uid, parentId: stored.parentId, replyTo: stored.replyTo, text, at: stored.at,
+    name: p.name, image: p.image, level: p.level, dev: p.dev, likes: 0, liked: false, replies: [],
+  } satisfies Comment;
 }
 
+export async function toggleCommentLike(target: string, commentId: string, email: string) {
+  const uid = uidOf(email);
+  const mineKey = `cmu:${target}:${uid}`;
+  const had = await db.sismember(mineKey, commentId);
+  if (had) await db.srem(mineKey, commentId);
+  else await db.sadd(mineKey, commentId);
+  const likes = await db.hincrby(`cml:${target}`, commentId, had ? -1 : 1);
+  return { likes: Math.max(0, likes), liked: !had };
+}
+
+/** Deletes the viewer's own comment; deleting a top-level comment removes its replies too. */
 export async function deleteComment(target: string, id: string, email: string) {
   const uid = uidOf(email);
-  const raw = await db.lrange(`cm:${target}`, 0, 199);
-  for (const v of raw) {
-    const c = parse<StoredComment>(v);
-    const owner = c.uid || (c.user ? uidOf(c.user) : "");
-    if (c.id === id && owner === uid) {
-      await db.lrem(`cm:${target}`, 1, typeof v === "string" ? v : JSON.stringify(v));
-      return true;
-    }
+  const rawList = await db.lrange(`cm:${target}`, 0, MAX_COMMENTS - 1);
+  const items = rawList.map((v) => ({ v, c: parse<StoredComment>(v) }));
+  const hit = items.find((x) => x.c.id === id);
+  if (!hit || ownerOf(hit.c) !== uid) return false;
+  const doomed = [hit, ...items.filter((x) => x.c.parentId === id)];
+  for (const x of doomed) {
+    await db.lrem(`cm:${target}`, 1, typeof x.v === "string" ? x.v : JSON.stringify(x.v));
+    await db.hdel(`cml:${target}`, x.c.id);
   }
-  return false;
+  return true;
 }

@@ -2,22 +2,42 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
-import { getAnime, getEpisode } from "@/lib/scraper";
+import { episodeThumbs, getAnime, getEpisode, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import { getComments, getLikes, inWatchlist } from "@/lib/db";
 import { LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
 import Comments from "@/components/Comments";
 import Synopsis from "@/components/Synopsis";
 
-type P = { params: Promise<{ slug: string }> };
+type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ eps?: string }> };
+
+const RANGE = 100;
+
+/** Split episodes into 1–100, 101–200, … by episode number (unnumbered ones go to "Lainnya"). */
+function episodeRanges(episodes: Episode[]) {
+  const map = new Map<string, Episode[]>();
+  for (const e of episodes) {
+    const n = Math.floor(Number(e.number));
+    const key = n > 0 ? String(Math.ceil(n / RANGE)) : "x";
+    map.set(key, [...(map.get(key) || []), e]);
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => (a === "x" ? 1 : b === "x" ? -1 : Number(a) - Number(b)))
+    .map(([key, eps]) => ({
+      key,
+      eps,
+      label: key === "x" ? "Lainnya" : `${(Number(key) - 1) * RANGE + 1}–${Number(key) * RANGE}`,
+    }));
+}
 
 export async function generateMetadata({ params }: P) {
   const a = await getAnime((await params).slug).catch(() => null);
   return { title: a?.title || "Anime", description: a?.synopsis?.slice(0, 160) };
 }
 
-export default async function AnimePage({ params }: P) {
+export default async function AnimePage({ params, searchParams }: P) {
   const { slug } = await params;
+  const { eps } = await searchParams;
   const [a, me] = await Promise.all([getAnime(slug), getMe()]);
   if (!a) notFound();
   // warm the cache for the episodes people usually click next (newest two + the first one)
@@ -27,10 +47,16 @@ export default async function AnimePage({ params }: P) {
   });
   const email = me?.email;
   const target = `anime:${slug}`;
-  const [likes, comments, saved] = await Promise.all([
+  const ranges = episodeRanges(a.episodes);
+  // default: the range holding the newest episode
+  const newestKey = ranges.find((r) => r.eps.includes(a.episodes[0]))?.key;
+  const active = ranges.find((r) => r.key === eps) || ranges.find((r) => r.key === newestKey) || { key: "", eps: [], label: "" };
+  const shown = [...active.eps].sort((x, y) => (Number(y.number) || 0) - (Number(x.number) || 0));
+  const [likes, comments, saved, thumbs] = await Promise.all([
     getLikes(target, email),
-    getComments(target),
+    getComments(target, me?.uid),
     email ? inWatchlist(email, slug) : false,
+    episodeThumbs(shown.map((e) => e.slug)).catch(() => ({}) as Record<string, string>),
   ]);
   const first = a.episodes[a.episodes.length - 1];
 
@@ -75,12 +101,29 @@ export default async function AnimePage({ params }: P) {
       <div className="grid gap-6 lg:grid-cols-3">
         <section className="surface bordered rounded-2xl border p-4 md:p-5 lg:col-span-2">
           <h2 className="mb-3 text-lg font-bold">Daftar Episode ({a.episodes.length})</h2>
+          {ranges.length > 1 && (
+            <div className="no-scrollbar -mx-1 mb-3 flex gap-2 overflow-x-auto px-1">
+              {ranges.map((r) => (
+                <Link
+                  key={r.key}
+                  href={`/anime/${slug}?eps=${r.key}`}
+                  scroll={false}
+                  replace
+                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    r.key === active.key ? "bg-brand-500 text-white" : "surface-2 hover:text-brand-500"
+                  }`}
+                >
+                  {r.label}
+                </Link>
+              ))}
+            </div>
+          )}
           <div className="grid max-h-[560px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-            {a.episodes.map((e) => (
+            {shown.map((e) => (
               <Link key={e.slug} href={`/watch/${e.slug}`} className="surface-2 group flex items-center gap-3 rounded-xl p-2 hover:ring-1 hover:ring-brand-500">
                 <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-black/20 sm:w-32">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={e.image || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${e.image ? "" : "opacity-60 blur-[1px]"}`} />
+                  <img src={thumbs[e.slug] || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${thumbs[e.slug] ? "" : "opacity-60 blur-[1px]"}`} />
                   <span className="absolute bottom-1 left-1 rounded bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">EP {e.number || "?"}</span>
                 </div>
                 <div className="min-w-0">
