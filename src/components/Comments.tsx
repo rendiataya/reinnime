@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Heart, MessageCircle, Send, Trash2 } from "lucide-react";
+import { ChevronDown, Heart, MessageCircle, Send, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addCommentAction, deleteCommentAction, toggleCommentLikeAction } from "@/lib/actions";
@@ -88,8 +88,8 @@ function Item({
           <button className={act} onClick={() => (me ? onReply(c) : router.push("/login"))}>
             <MessageCircle size={14} /> Balas
           </button>
-          {me?.uid === c.uid && (
-            <button className={act} onClick={() => onDelete(c)} aria-label="Hapus">
+          {(me?.uid === c.uid || me?.dev) && (
+            <button className={act} onClick={() => onDelete(c)} aria-label="Hapus" title={me?.uid !== c.uid ? "Hapus sebagai DEV" : undefined}>
               <Trash2 size={14} /> Hapus
             </button>
           )}
@@ -107,7 +107,8 @@ export default function Comments({ target, initial, me }: { target: string; init
   const total = list.reduce((n, c) => n + 1 + c.replies.length, 0);
 
   const remove = (c: Comment) => {
-    if (!confirm(c.parentId ? "Hapus balasan ini?" : "Hapus komentar ini beserta balasannya?")) return;
+    const whose = me && me.uid !== c.uid ? ` milik ${c.name}` : "";
+    if (!confirm(c.parentId ? `Hapus balasan${whose} ini?` : `Hapus komentar${whose} ini beserta balasannya?`)) return;
     start(async () => {
       if (!(await deleteCommentAction(target, c.id))) return;
       setList((l) =>
@@ -140,22 +141,28 @@ export default function Comments({ target, initial, me }: { target: string; init
 
       <ul className="space-y-5">
         {list.map((c) => {
-          const expanded = open.has(c.id) || c.replies.length <= 2;
-          const shown = expanded ? c.replies : c.replies.slice(-2);
+          const expanded = open.has(c.id);
+          const n = c.replies.length;
           return (
             <li key={c.id}>
-              <Item c={c} me={me} target={target} onReply={(to) => setReplying({ threadId: c.id, to })} onDelete={remove} />
-              {(c.replies.length > 0 || replying?.threadId === c.id) && (
+              <Item c={c} me={me} target={target} onReply={(to) => { setReplying({ threadId: c.id, to }); setOpen((s) => new Set(s).add(c.id)); }} onDelete={remove} />
+              {n > 0 && (
+                <button
+                  className="ml-[46px] mt-2 flex items-center gap-1.5 text-xs font-semibold text-brand-500 hover:underline"
+                  onClick={() => setOpen((s) => {
+                    const next = new Set(s);
+                    if (next.has(c.id)) { next.delete(c.id); if (replying?.threadId === c.id) setReplying(null); }
+                    else next.add(c.id);
+                    return next;
+                  })}
+                >
+                  <ChevronDown size={14} className={`transition ${expanded ? "rotate-180" : ""}`} />
+                  {expanded ? "Sembunyikan balasan" : `Lihat ${n} balasan`}
+                </button>
+              )}
+              {((expanded && n > 0) || replying?.threadId === c.id) && (
                 <div className="bordered ml-[18px] mt-3 space-y-3 border-l-2 pl-4">
-                  {!expanded && (
-                    <button
-                      className="text-xs font-semibold text-brand-500 hover:underline"
-                      onClick={() => setOpen((s) => new Set(s).add(c.id))}
-                    >
-                      Lihat {c.replies.length - 2} balasan lainnya
-                    </button>
-                  )}
-                  {shown.map((r) => (
+                  {(expanded ? c.replies : []).map((r) => (
                     <Item key={r.id} c={r} me={me} target={target} small onReply={(to) => setReplying({ threadId: c.id, to })} onDelete={remove} />
                   ))}
                   {me && replying?.threadId === c.id && (

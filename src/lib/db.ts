@@ -343,13 +343,16 @@ export async function toggleCommentLike(target: string, commentId: string, email
   return { likes: Math.max(0, likes), liked: !had };
 }
 
-/** Deletes the viewer's own comment; deleting a top-level comment removes its replies too. */
+/**
+ * Deletes a comment if the requester wrote it or is a DEV (moderation).
+ * Deleting a top-level comment removes its replies too.
+ */
 export async function deleteComment(target: string, id: string, email: string) {
   const uid = uidOf(email);
   const rawList = await db.lrange(`cm:${target}`, 0, MAX_COMMENTS - 1);
   const items = rawList.map((v) => ({ v, c: parse<StoredComment>(v) }));
   const hit = items.find((x) => x.c.id === id);
-  if (!hit || ownerOf(hit.c) !== uid) return false;
+  if (!hit || (ownerOf(hit.c) !== uid && !DEV_UIDS.has(uid))) return false;
   const doomed = [hit, ...items.filter((x) => x.c.parentId === id)];
   for (const x of doomed) {
     await db.lrem(`cm:${target}`, 1, typeof x.v === "string" ? x.v : JSON.stringify(x.v));
