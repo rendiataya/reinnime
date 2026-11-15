@@ -60,6 +60,9 @@ body {
   transform: translateX(-120%); animation: dev-shine 3.2s ease-in-out infinite;
 }
 @keyframes dev-flow { to { background-position: 200% 0; } }
+.nf-float { animation: nf-float 3.2s ease-in-out infinite; }
+@keyframes nf-float { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-14px) rotate(4deg); } }
+@media (prefers-reduced-motion: reduce) { .nf-float { animation: none; } }
 @keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
 .tag-flow { animation: dev-flow 4s linear infinite; }
 @keyframes dev-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Play } from "lucide-react";
+import { LogoMark } from "@/components/Logo";
 import { auth, signIn } from "@/auth";
 
 export const metadata = { title: "Masuk" };
@@ -12,9 +12,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="grid min-h-[70vh] place-items-center">
       <div className="surface bordered w-full max-w-sm rounded-3xl border p-8 text-center">
-        <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand-500 text-white">
-          <Play size={26} fill="currentColor" />
-        </span>
+        <LogoMark size={64} className="mx-auto drop-shadow-[0_8px_24px_var(--color-brand-500)]" />
         <h1 className="mt-5 text-2xl font-extrabold">Masuk ke ReinNime</h1>
         <p className="muted mt-2 text-sm">Simpan watchlist, beri like, dan ikut berkomentar.</p>
         {error && (

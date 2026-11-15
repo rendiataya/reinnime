@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Play } from "lucide-react";
+import { LogoMark } from "./Logo";
 import { getMe } from "@/lib/me";
 import SearchBox from "./SearchBox";
 import ThemeToggle from "./ThemeToggle";
@@ -10,10 +10,8 @@ export default async function Topbar() {
   return (
     <header className="bordered sticky top-0 z-30 border-b bg-[var(--bg)]/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 md:px-6">
-        <Link href="/" className="flex items-center gap-1.5 font-extrabold md:hidden">
-          <span className="grid h-7 w-7 place-items-center rounded-md bg-brand-500 text-white">
-            <Play size={14} fill="currentColor" />
-          </span>
+        <Link href="/" className="md:hidden" aria-label="ReinNime — Home">
+          <LogoMark size={32} />
         </Link>
         <div className="flex-1">
           <SearchBox />
