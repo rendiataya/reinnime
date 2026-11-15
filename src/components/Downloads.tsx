@@ -31,7 +31,7 @@ export default function Downloads({ groups, label = "Download" }: { groups: Down
         <Download size={17} /> {label} <ChevronDown size={16} className={open ? "rotate-180 transition" : "transition"} />
       </button>
       {open && (
-        <div className="surface bordered absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border p-4 shadow-2xl">
+        <div data-busy className="surface bordered absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border p-4 shadow-2xl">
           <p className="muted mb-1.5 text-[11px] font-semibold uppercase tracking-wide">Jenis file</p>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {groups.map((x, i) => (

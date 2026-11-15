@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { ChevronDown, Gift, Heart, MessageCircle, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { addCommentAction, claimGiftAction, deleteCommentAction, toggleCommentLikeAction } from "@/lib/actions";
 import type { Banner, Comment, Tag } from "@/lib/db";
 import type { PublicMe } from "@/lib/me";
@@ -43,7 +43,7 @@ function GiftPicker({ catalog, value, onChange }: { catalog: Catalog; value: Gif
         <Gift size={17} />
       </button>
       {open && (
-        <div className="surface bordered absolute bottom-full right-0 z-30 mb-2 w-72 rounded-2xl border p-3 shadow-2xl">
+        <div data-busy className="surface bordered absolute bottom-full right-0 z-30 mb-2 w-72 rounded-2xl border p-3 shadow-2xl">
           <p className="mb-2 text-sm font-bold">Kirim hadiah</p>
           <div className="mb-2 flex gap-1.5">
             <button type="button" className={tab(kind === "banner")} onClick={() => { setKind("banner"); setItemId(""); }}>Banner</button>
@@ -157,6 +157,7 @@ function Composer({
 function GiftBox({ c, target, catalog, me, onBanner }: { c: Comment; target: string; catalog: Catalog; me?: PublicMe; onBanner: boolean }) {
   const router = useRouter();
   const [state, setState] = useState({ remaining: c.gift!.remaining, claimed: c.gift!.claimed });
+  useEffect(() => setState({ remaining: c.gift!.remaining, claimed: c.gift!.claimed }), [c.gift]);
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
   const g = c.gift!;
@@ -203,6 +204,7 @@ function Item({
 }) {
   const router = useRouter();
   const [like, setLike] = useState({ likes: c.likes, liked: c.liked });
+  useEffect(() => setLike({ likes: c.likes, liked: c.liked }), [c.likes, c.liked]);
   const [pending, start] = useTransition();
   const banner = c.banner ? catalog.banners[c.banner] : undefined;
   const tags = c.tags.map((id) => catalog.tags[id]).filter(Boolean);
@@ -272,6 +274,8 @@ export default function Comments({
   target, initial, me, catalog,
 }: { target: string; initial: Comment[]; me?: PublicMe; catalog: Catalog }) {
   const [list, setList] = useState(initial);
+  // live refresh: take the server's latest comments (open threads / drafts are separate state)
+  useEffect(() => setList(initial), [initial]);
   const [replying, setReplying] = useState<{ threadId: string; to: Comment } | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [, start] = useTransition();

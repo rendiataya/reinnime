@@ -112,6 +112,7 @@ try {
       await redis.sadd("users", uid);
       console.log(c.green(`✓ Tag "${tags[tagId]?.label || tagId}" ${add ? "dipasang ke" : "dilepas dari"} ${email}`));
     }
+    await redis.hincrby("site", "ver", 1); // let open tabs pick up the change
     await showUser(email);
   } else {
     usage();

@@ -1,7 +1,7 @@
 "use client";
 import { Check } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { setActiveBannerAction } from "@/lib/actions";
 import type { Banner } from "@/lib/db";
 import { bannerStyle } from "@/components/TagChip";
@@ -9,6 +9,7 @@ import { bannerStyle } from "@/components/TagChip";
 export default function BannerPicker({ owned, active }: { owned: Banner[]; active?: string }) {
   const router = useRouter();
   const [cur, setCur] = useState(active || null);
+  useEffect(() => setCur(active || null), [active]);
   const [pending, start] = useTransition();
   const pick = (id: string | null) =>
     start(async () => {

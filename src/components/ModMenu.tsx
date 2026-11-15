@@ -104,6 +104,7 @@ export default function ModMenu({
       {open && pos && createPortal(
         <div
           ref={menu}
+          data-busy
           style={{ position: "fixed", top: pos.top, left: pos.left, transform: pos.up ? "translateY(-100%)" : undefined }}
           className="surface bordered z-[60] w-52 overflow-hidden rounded-xl border py-1 text-[var(--text)] shadow-2xl"
         >

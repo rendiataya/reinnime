@@ -62,6 +62,20 @@ const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_A
 export const db: Store =
   redisUrl && redisToken ? (new Redis({ url: redisUrl, token: redisToken }) as unknown as Store) : memory();
 
+/* ---------- live-update version ---------- */
+/**
+ * A global counter bumped whenever shared, visible data changes (comments, likes,
+ * profiles, moderation, catalog, announcements). Clients poll it cheaply and only
+ * re-render when it moves.
+ */
+export async function bumpVersion() {
+  await db.hincrby("site", "ver", 1).catch(() => {});
+}
+export async function getVersion() {
+  const h = await db.hgetall("site");
+  return Number(h?.ver || 0);
+}
+
 /** Upstash auto-deserializes JSON values, the memory store does not. */
 const parse = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 
@@ -344,6 +358,7 @@ export async function applyAutoRules(uid: string, p: Profile) {
   const active = Object.values(h).map((v) => parse<AutoRule>(v)).filter((r) => ruleActive(r));
   let n = 0;
   for (const r of active) if (await grantFromRule(r, uid, p)) n++;
+  if (n) await bumpVersion();
   return n;
 }
 
@@ -413,7 +428,10 @@ export async function addWatchBeat(email: string) {
   const credit = Math.min(Math.round(gap), 75);
   if (gap > 150) return toProfile(uid, h); // tab was idle / closed — don't credit the gap
   await db.hincrby(key, "watchSec", credit);
-  return toProfile(uid, { ...h, watchSec: Number(h.watchSec || 0) + credit });
+  const before = toProfile(uid, h);
+  const after = toProfile(uid, { ...h, watchSec: Number(h.watchSec || 0) + credit });
+  if (after.level > before.level) await bumpVersion(); // level-up shows next to the name
+  return after;
 }
 
 /* ---------- watchlist ---------- */

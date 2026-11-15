@@ -9,6 +9,8 @@ import { accentBootScript } from "@/components/accent";
 import { getMe } from "@/lib/me";
 import { DialogProvider } from "@/components/Dialog";
 import { DevTagProvider } from "@/components/DevTag";
+import AutoRefresh from "@/components/AutoRefresh";
+import NavProgress from "@/components/NavProgress";
 import { getCatalog } from "@/lib/db";
 import { DEFAULT_DEV_TAG, DEV_TAG_ID } from "@/lib/devtag";
 import { can } from "@/lib/perms";
@@ -45,6 +47,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <main className="mx-auto max-w-7xl px-4 pb-24 pt-4 md:px-6 md:pb-10">{children}</main>
           </div>
           <BottomNav />
+          <AutoRefresh />
+          <NavProgress />
          </DevTagProvider>
          </DialogProvider>
         </ThemeProvider>

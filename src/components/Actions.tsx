@@ -1,7 +1,7 @@
 "use client";
 import { Heart, Share2, Bookmark, BookmarkCheck, Check } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { toggleLikeAction, toggleWatchlistAction } from "@/lib/actions";
 
 const pill =
@@ -15,6 +15,7 @@ export function LikeButton({
 }) {
   const router = useRouter();
   const [s, setS] = useState({ count, liked });
+  useEffect(() => setS({ count, liked }), [count, liked]);
   const [pending, start] = useTransition();
   return (
     <button
@@ -57,6 +58,7 @@ export function WatchlistButton({
 }: { item: { slug: string; title: string; image: string }; saved: boolean; authed: boolean }) {
   const router = useRouter();
   const [on, setOn] = useState(saved);
+  useEffect(() => setOn(saved), [saved]);
   const [pending, start] = useTransition();
   return (
     <button

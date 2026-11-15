@@ -1,7 +1,7 @@
 "use client";
 import { Ban, Check, Clock, ShieldCheck, Volume2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { setRoleAction, setUserItemAction } from "@/lib/actions";
 import type { Banner, Tag } from "@/lib/db";
 import { MUTE_OPTIONS, untilText } from "@/lib/perms";
@@ -19,6 +19,7 @@ export default function UserAdmin({
 }: { user: AdminUser; catalog: { tags: Record<string, Tag>; banners: Record<string, Banner> }; selfUid: string; compact?: boolean }) {
   const router = useRouter();
   const [u, setU] = useState(user);
+  useEffect(() => setU(user), [user]);
   const [mins, setMins] = useState(MUTE_OPTIONS[0].min);
   const [custom, setCustom] = useState("");
   const [msg, setMsg] = useState("");

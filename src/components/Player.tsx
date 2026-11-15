@@ -69,7 +69,9 @@ export default function Player({ servers }: { servers: Server[] }) {
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [servers]);
+    // depend on the URLs, not the array identity — live refreshes pass a new array
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [servers.map((s) => s.url).join("|")]);
 
   // if the provider we're on turned out dead, skip it right away
   useEffect(() => {
@@ -134,7 +136,7 @@ export default function Player({ servers }: { servers: Server[] }) {
             Kualitas: {res} <ChevronDown size={16} className={open ? "rotate-180 transition" : "transition"} />
           </button>
           {open && (
-            <div className="surface bordered absolute left-0 top-full z-20 mt-2 w-40 overflow-hidden rounded-xl border shadow-xl">
+            <div data-busy className="surface bordered absolute left-0 top-full z-20 mt-2 w-40 overflow-hidden rounded-xl border shadow-xl">
               {resolutions.filter((r) => live(r).length).map((r) => (
                 <button
                   key={r}

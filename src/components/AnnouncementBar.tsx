@@ -1,10 +1,8 @@
 "use client";
 import Link from "next/link";
 import { ArrowRight, Megaphone, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { Announcement, AnnTone } from "@/lib/db";
-
-const KEY = "reinnime-ann-dismissed";
 
 export const TONE_STYLE: Record<AnnTone, { label: string; box: string; btn: string }> = {
   brand: { label: "Warna tema", box: "bg-brand-500 text-white", btn: "bg-white text-black" },
@@ -75,16 +73,13 @@ export function AnnouncementCard({ a, onClose }: { a: Announcement; onClose?: ()
   );
 }
 
+/**
+ * Closing an announcement only hides it for the current visit of the home page —
+ * it shows again whenever the user comes back to Home or reopens the site.
+ */
 export default function AnnouncementBar({ items }: { items: Announcement[] }) {
   const [hidden, setHidden] = useState<string[]>([]);
-  useEffect(() => {
-    try { setHidden(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch {}
-  }, []);
-  const dismiss = (id: string) => {
-    const next = [...hidden, id];
-    setHidden(next);
-    try { localStorage.setItem(KEY, JSON.stringify(next.slice(-50))); } catch {}
-  };
+  const dismiss = (id: string) => setHidden((h) => [...h, id]);
   const shown = items.filter((a) => !hidden.includes(a.id));
   if (!shown.length) return null;
   return (

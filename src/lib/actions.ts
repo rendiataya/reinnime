@@ -9,6 +9,12 @@ import { DEV_TAG_ID } from "@/lib/devtag";
 type Res<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const fail = (error: string) => ({ ok: false as const, error });
 
+/** Revalidate cached pages and bump the live-update version so open tabs refresh. */
+async function changed(path = "/", type?: "layout" | "page") {
+  revalidatePath(path, type);
+  await store.bumpVersion();
+}
+
 /** Signed-in, not-blocked user. Throws for anonymous/blocked (UI never offers these then). */
 async function requireUser() {
   const s = await auth();
@@ -42,7 +48,7 @@ export async function toggleLikeAction(target: string, opts?: { animeSlug?: stri
     ? { title: String(opts.title).slice(0, 200), image: String(opts.image).slice(0, 500) }
     : undefined;
   const r = await store.toggleLike(target, u.email, animeSlug, meta);
-  revalidatePath("/");
+  await changed("/");
   return r;
 }
 
@@ -82,19 +88,24 @@ export async function addCommentAction(
     spec = { kind: gift.kind, itemId: gift.itemId, total };
   }
   const comment = await store.addComment(u.email, target, body || "🎁", { name: u.name, image: u.image }, parentId, spec);
+  await store.bumpVersion();
   return { ok: true, comment };
 }
 
 export async function toggleCommentLikeAction(target: string, commentId: string) {
   if (!okTarget(target) || !okId(commentId)) throw new Error("bad input");
   const u = await requireUser();
-  return store.toggleCommentLike(target, commentId, u.email);
+  const r = await store.toggleCommentLike(target, commentId, u.email);
+  await store.bumpVersion();
+  return r;
 }
 
 export async function deleteCommentAction(target: string, id: string) {
   if (!okTarget(target)) throw new Error("bad target");
   const u = await requireUser();
-  return store.deleteComment(target, id, u.email);
+  const ok = await store.deleteComment(target, id, u.email);
+  if (ok) await store.bumpVersion();
+  return ok;
 }
 
 export async function claimGiftAction(target: string, commentId: string) {
@@ -104,7 +115,7 @@ export async function claimGiftAction(target: string, commentId: string) {
   const p = await store.getProfile(s.user.email);
   if (p.blocked) return fail("Akun diblokir.");
   const r = await store.claimGift(target, commentId, s.user.email);
-  if (r.ok) revalidatePath("/profile");
+  if (r.ok) await changed("/profile");
   return r;
 }
 
@@ -125,7 +136,7 @@ export async function muteUserAction(uid: string, minutes: number): Promise<Res>
   const m = Math.floor(Number(minutes));
   if (!(m >= 0 && m <= 525_600)) return fail("Durasi tidak valid.");
   await store.setMute(uid, m);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -133,7 +144,7 @@ export async function blockUserAction(uid: string, blocked: boolean): Promise<Re
   const { error } = await moderationTarget(uid);
   if (error) return fail(error);
   await store.setBlocked(uid, blocked);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -145,7 +156,7 @@ export async function setRoleAction(uid: string, role: store.Role): Promise<Res>
   const target = await store.getProfileByUid(uid);
   if (store.isProtected(uid) || target?.dev) return fail("Tag DEV hanya bisa dilepas lewat perintah di server (npm run tag).");
   await store.setRole(uid, role);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -157,7 +168,7 @@ export async function setUserItemAction(uid: string, kind: "tag" | "banner", ite
   await requirePerm(kind === "tag" ? "tags" : "banners");
   if (kind === "tag") await (give ? store.giveTag(uid, itemId) : store.takeTag(uid, itemId));
   else await (give ? store.giveBanner(uid, itemId) : store.takeBanner(uid, itemId));
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -175,7 +186,7 @@ export async function setActiveBannerAction(bannerId: string | null, uid?: strin
   } catch {
     return fail("Banner ini belum dimiliki.");
   }
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -200,7 +211,7 @@ export async function saveTagAction(input: Partial<store.Tag>): Promise<Res<{ ta
     system: id === DEV_TAG_ID || undefined,
   };
   await store.saveTag(tag);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true, tag };
 }
 
@@ -209,7 +220,7 @@ export async function deleteTagAction(id: string): Promise<Res> {
   if (id === DEV_TAG_ID) return fail("Tag DEV adalah tag sistem dan tidak bisa dihapus.");
   await requirePerm("tags");
   await store.deleteTag(id);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -237,7 +248,7 @@ export async function saveBannerAction(input: Partial<store.Banner>): Promise<Re
     dim: Math.max(0, Math.min(0.8, Number(input.dim) || 0)),
   };
   await store.saveBanner(banner);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true, banner };
 }
 
@@ -245,7 +256,7 @@ export async function deleteBannerAction(id: string): Promise<Res> {
   if (!okItem(id)) return fail("Input tidak valid.");
   await requirePerm("banners");
   await store.deleteBanner(id);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
 
@@ -284,7 +295,7 @@ export async function saveAnnouncementAction(input: Partial<store.Announcement>)
     createdAt: Number(input.createdAt) || Date.now(),
   };
   await store.saveAnnouncement(ann);
-  revalidatePath("/");
+  await changed("/");
   return { ok: true, ann };
 }
 
@@ -292,7 +303,7 @@ export async function deleteAnnouncementAction(id: string): Promise<Res> {
   if (!okItem(id)) return fail("Input tidak valid.");
   await requirePerm("announce");
   await store.deleteAnnouncement(id);
-  revalidatePath("/");
+  await changed("/");
   return { ok: true };
 }
 
@@ -333,7 +344,7 @@ export async function applyRuleToPastAction(id: string): Promise<Res<{ granted: 
   if (!okItem(id)) return fail("Input tidak valid.");
   await requirePerm("rewards");
   const granted = await store.applyRuleToPast(id);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true, granted };
 }
 
@@ -369,6 +380,6 @@ export async function updateProfileAction(data: { name?: string; image?: string 
     else patch.image = data.image;
   }
   await store.updateProfile(u.email, patch);
-  revalidatePath("/", "layout");
+  await changed("/", "layout");
   return { ok: true };
 }
