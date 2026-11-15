@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Play } from "lucide-react";
-import { auth } from "@/auth";
+import { getMe } from "@/lib/me";
 import SearchBox from "./SearchBox";
 import ThemeToggle from "./ThemeToggle";
+import { Avatar } from "./UserBadge";
 
 export default async function Topbar() {
-  const session = await auth();
-  const user = session?.user;
+  const me = await getMe();
   return (
     <header className="bordered sticky top-0 z-30 border-b bg-[var(--bg)]/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 md:px-6">
@@ -21,15 +21,13 @@ export default async function Topbar() {
         <div className="md:hidden">
           <ThemeToggle />
         </div>
-        {user ? (
-          <Link href="/profile" className="shrink-0" aria-label="Profil">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={user.image || ""}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="surface-2 h-9 w-9 rounded-full object-cover"
-            />
+        {me ? (
+          <Link href="/profile" className="flex shrink-0 items-center gap-2" aria-label="Profil">
+            <span className="hidden text-right text-xs leading-tight lg:block">
+              <span className="block font-semibold">{me.name}</span>
+              <span className="muted">Lv {me.level}</span>
+            </span>
+            <Avatar src={me.image} name={me.name} />
           </Link>
         ) : (
           <Link

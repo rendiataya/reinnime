@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { LogOut, Bookmark, Package, ListVideo, Settings } from "lucide-react";
 import { auth, signOut } from "@/auth";
-import { getWatchlist } from "@/lib/db";
+import { getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
+import { getMe } from "@/lib/me";
+import ProfileEditor from "./ProfileEditor";
 import ThemeToggle from "@/components/ThemeToggle";
 
 export const metadata = { title: "Profil" };
@@ -24,16 +26,31 @@ export default async function ProfilePage() {
       </div>
     );
   }
-  const wl = await getWatchlist(u.email);
+  const [wl, me] = await Promise.all([getWatchlist(u.email), getMe()]);
+  if (!me) return null;
+  const lv = levelInfo(me.xp);
+  const hours = Math.floor(me.watchSec / 3600);
+  const mins = Math.floor((me.watchSec % 3600) / 60);
+  const stat = "surface-2 rounded-xl p-3 text-center";
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <div className="surface bordered flex items-center gap-4 rounded-2xl border p-5">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={u.image || ""} alt="" referrerPolicy="no-referrer" className="surface-2 h-16 w-16 rounded-full" />
-        <div className="min-w-0">
-          <h1 className="truncate text-lg font-bold">{u.name}</h1>
-          <p className="muted truncate text-sm">{u.email}</p>
-          <p className="mt-1 text-xs"><b>{wl.length}</b> anime di watchlist</p>
+      <ProfileEditor name={me.name} image={me.image} level={me.level} dev={me.dev} />
+
+      <div className="surface bordered rounded-2xl border p-5">
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-bold">Level {lv.level}</h2>
+          <span className="muted text-xs">{me.xp} / {lv.next} XP</span>
+        </div>
+        <div className="surface-2 mt-2 h-2.5 overflow-hidden rounded-full">
+          <div className="h-full rounded-full bg-brand-500 transition-all" style={{ width: `${Math.round(lv.progress * 100)}%` }} />
+        </div>
+        <p className="muted mt-2 text-xs">
+          +1 XP tiap 1 menit menonton, +{XP_PER_COMMENT} XP tiap komentar. {lv.next - me.xp} XP lagi ke Level {lv.level + 1}.
+        </p>
+        <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className={stat}><p className="text-lg font-extrabold">{hours}j {mins}m</p><p className="muted text-[11px]">Waktu nonton</p></div>
+          <div className={stat}><p className="text-lg font-extrabold">{me.comments}</p><p className="muted text-[11px]">Komentar</p></div>
+          <div className={stat}><p className="text-lg font-extrabold">{wl.length}</p><p className="muted text-[11px]">Watchlist</p></div>
         </div>
       </div>
       <Link href="/watchlist" className={row}><Bookmark size={18} className="text-brand-500" /> Watchlist</Link>

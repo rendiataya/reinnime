@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
 import { getAnime } from "@/lib/scraper";
-import { auth } from "@/auth";
+import { getMe, publicMe } from "@/lib/me";
 import { getComments, getLikes, inWatchlist } from "@/lib/db";
 import { LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
 import Comments from "@/components/Comments";
@@ -17,9 +17,9 @@ export async function generateMetadata({ params }: P) {
 
 export default async function AnimePage({ params }: P) {
   const { slug } = await params;
-  const [a, session] = await Promise.all([getAnime(slug), auth()]);
+  const [a, me] = await Promise.all([getAnime(slug), getMe()]);
   if (!a) notFound();
-  const email = session?.user?.email || undefined;
+  const email = me?.email;
   const target = `anime:${slug}`;
   const [likes, comments, saved] = await Promise.all([
     getLikes(target, email),
@@ -102,7 +102,7 @@ export default async function AnimePage({ params }: P) {
         )}
       </div>
 
-      <Comments target={target} initial={comments} me={email ? { email, name: session?.user?.name, image: session?.user?.image } : undefined} />
+      <Comments target={target} initial={comments} me={publicMe(me)} />
     </div>
   );
 }

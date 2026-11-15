@@ -9,7 +9,10 @@ const pill =
 
 export function LikeButton({
   target, count, liked, authed, meta,
-}: { target: string; count: number; liked: boolean; authed: boolean; meta?: { title: string; image: string } }) {
+}: {
+  target: string; count: number; liked: boolean; authed: boolean;
+  meta?: { animeSlug?: string; title?: string; image?: string };
+}) {
   const router = useRouter();
   const [s, setS] = useState({ count, liked });
   const [pending, start] = useTransition();

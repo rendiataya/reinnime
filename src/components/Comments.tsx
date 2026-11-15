@@ -4,6 +4,9 @@ import { Send, Trash2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { addCommentAction, deleteCommentAction } from "@/lib/actions";
 import type { Comment } from "@/lib/db";
+import UserBadge, { Avatar } from "./UserBadge";
+
+type Me = { uid: string; name: string; image?: string; level: number; dev: boolean };
 
 function ago(t: number) {
   const s = Math.floor((Date.now() - t) / 1000);
@@ -13,9 +16,7 @@ function ago(t: number) {
   return new Date(t).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export default function Comments({
-  target, initial, me,
-}: { target: string; initial: Comment[]; me?: { email: string; name?: string | null; image?: string | null } }) {
+export default function Comments({ target, initial, me }: { target: string; initial: Comment[]; me?: Me }) {
   const [list, setList] = useState(initial);
   const [text, setText] = useState("");
   const [pending, start] = useTransition();
@@ -37,17 +38,16 @@ export default function Comments({
             });
           }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={me.image || ""} alt="" referrerPolicy="no-referrer" className="surface-2 h-9 w-9 shrink-0 rounded-full" />
+          <Avatar src={me.image} name={me.name} />
           <div className="flex flex-1 gap-2">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               maxLength={1000}
-              placeholder="Tulis komentar…"
-              className="surface-2 h-10 flex-1 rounded-full px-4 text-sm outline-none focus:ring-2 focus:ring-brand-500"
+              placeholder="Tulis komentar… (+10 XP)"
+              className="surface-2 h-10 min-w-0 flex-1 rounded-full px-4 text-sm outline-none focus:ring-2 focus:ring-brand-500"
             />
-            <button disabled={pending || !text.trim()} className="grid h-10 w-10 place-items-center rounded-full bg-brand-500 text-white disabled:opacity-50" aria-label="Kirim">
+            <button disabled={pending || !text.trim()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-500 text-white disabled:opacity-50" aria-label="Kirim">
               <Send size={16} />
             </button>
           </div>
@@ -60,13 +60,12 @@ export default function Comments({
       <ul className="space-y-4">
         {list.map((c) => (
           <li key={c.id} className="flex gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={c.image || ""} alt="" referrerPolicy="no-referrer" className="surface-2 h-9 w-9 shrink-0 rounded-full" />
+            <Avatar src={c.image} name={c.name} />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-sm">
-                <span className="font-semibold">{c.name}</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
+                <UserBadge name={c.name} level={c.level} dev={c.dev} className="max-w-full" />
                 <span className="muted text-xs">{ago(c.at)}</span>
-                {me?.email === c.user && (
+                {me?.uid === c.uid && (
                   <button
                     className="muted ml-auto hover:text-brand-500"
                     aria-label="Hapus"

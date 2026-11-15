@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Clock, Flame, SortAsc, Radio, CheckCircle2, Film, Package, Sparkles } from "lucide-react";
-import { getLatest, getTop10, GENRES, type Card } from "@/lib/scraper";
-import { getRecommended } from "@/lib/db";
+import { getAnime, getLatest, getTop10, GENRES, type Card } from "@/lib/scraper";
+import { getRecommended, saveAnimeMeta } from "@/lib/db";
 import { withLikes } from "@/lib/withLikes";
 import AnimeCard, { CardGrid } from "@/components/AnimeCard";
 import HeroCarousel from "@/components/HeroCarousel";
@@ -27,8 +27,11 @@ export default async function Home() {
     getLatest(1).catch(() => null),
     getRecommended(12).catch(() => []),
   ]);
-  const [top, latestItems] = await Promise.all([withLikes(topRaw), withLikes(latestRaw?.items || [])]);
-  const recCards: Card[] = rec.map((r) => ({ slug: r.slug, title: r.title, image: r.image, kind: "anime", likes: r.likes }));
+  const [top, latestItems, recCards] = await Promise.all([
+    withLikes(topRaw),
+    withLikes(latestRaw?.items || []),
+    recommendedCards(rec),
+  ]);
 
   return (
     <div className="space-y-8 md:space-y-10">
@@ -47,17 +50,6 @@ export default async function Home() {
                 </div>
                 <h3 className="mt-1.5 line-clamp-2 text-[13px] font-semibold group-hover:text-brand-500 sm:text-sm">{c.title}</h3>
               </Link>
-            ))}
-          </ScrollRow>
-        </section>
-      )}
-
-      {recCards.length > 0 && (
-        <section>
-          <SectionTitle title="Rekomendasi dari Pengguna" />
-          <ScrollRow>
-            {recCards.map((c) => (
-              <AnimeCard key={c.slug} c={c} className="w-28 shrink-0 snap-start sm:w-36 md:w-40" />
             ))}
           </ScrollRow>
         </section>
@@ -90,6 +82,38 @@ export default async function Home() {
           ))}
         </div>
       </section>
+
+      <section>
+        <SectionTitle title="Rekomendasi dari Pengguna" />
+        {recCards.length ? (
+          <ScrollRow>
+            {recCards.map((c) => (
+              <AnimeCard key={c.slug} c={c} className="w-28 shrink-0 snap-start sm:w-36 md:w-40" />
+            ))}
+          </ScrollRow>
+        ) : (
+          <p className="surface bordered muted rounded-2xl border p-5 text-center text-sm">
+            Belum ada rekomendasi. Beri ❤ pada anime favoritmu agar muncul di sini.
+          </p>
+        )}
+      </section>
     </div>
   );
+}
+
+/** Build cards for liked anime; fetch title/poster for any that were only liked via an episode. */
+async function recommendedCards(rec: Awaited<ReturnType<typeof getRecommended>>): Promise<Card[]> {
+  const cards = await Promise.all(
+    rec.map(async (r) => {
+      let meta = r.meta;
+      if (!meta) {
+        const a = await getAnime(r.slug).catch(() => null);
+        if (!a) return null;
+        meta = { slug: r.slug, title: a.title, image: a.image };
+        await saveAnimeMeta(meta).catch(() => {});
+      }
+      return { slug: r.slug, title: meta.title, image: meta.image, kind: "anime" as const, likes: r.likes };
+    }),
+  );
+  return cards.filter((c): c is NonNullable<typeof c> => !!c);
 }

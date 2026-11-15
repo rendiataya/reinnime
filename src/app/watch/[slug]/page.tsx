@@ -2,11 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, ChevronRight, List } from "lucide-react";
 import { getEpisode, isEmbedAlive } from "@/lib/scraper";
-import { auth } from "@/auth";
+import { getMe, publicMe } from "@/lib/me";
 import { getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
 import Downloads from "@/components/Downloads";
 import Comments from "@/components/Comments";
+import WatchTracker from "@/components/WatchTracker";
 import { LikeButton, ShareButton } from "@/components/Actions";
 
 type P = { params: Promise<{ slug: string }> };
@@ -18,9 +19,9 @@ export async function generateMetadata({ params }: P) {
 
 export default async function WatchPage({ params }: P) {
   const { slug } = await params;
-  const [ep, session] = await Promise.all([getEpisode(slug), auth()]);
+  const [ep, me] = await Promise.all([getEpisode(slug), getMe()]);
   if (!ep) notFound();
-  const email = session?.user?.email || undefined;
+  const email = me?.email;
   const target = `ep:${slug}`;
   const [likes, comments, alive] = await Promise.all([
     getLikes(target, email),
@@ -32,12 +33,13 @@ export default async function WatchPage({ params }: P) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
+      {me && <WatchTracker />}
       <Player servers={servers} />
       <div>
         <h1 className="text-xl font-extrabold md:text-2xl">{ep.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Downloads groups={ep.downloads} />
-          <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!email} />
+          <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!email} meta={{ animeSlug: ep.animeSlug }} />
           <ShareButton title={ep.title} />
         </div>
       </div>
@@ -46,7 +48,7 @@ export default async function WatchPage({ params }: P) {
         {ep.animeSlug && <Link href={`/anime/${ep.animeSlug}`} className={nav}><List size={16} /> Semua Episode</Link>}
         {ep.next ? <Link href={`/watch/${ep.next}`} className={nav}>Next <ChevronRight size={16} /></Link> : <span />}
       </div>
-      <Comments target={target} initial={comments} me={email ? { email, name: session?.user?.name, image: session?.user?.image } : undefined} />
+      <Comments target={target} initial={comments} me={publicMe(me)} />
     </div>
   );
 }
