@@ -1,4 +1,4 @@
-import { Home, Search, LayoutGrid, Bookmark, User, Package, ListVideo, Settings } from "lucide-react";
+import { Home, Search, LayoutGrid, Bookmark, User, Package, ListVideo, Settings, Star } from "lucide-react";
 
 export const NAV = [
   { href: "/", label: "Home", icon: Home, mobile: true },
@@ -7,6 +7,7 @@ export const NAV = [
   { href: "/anime", label: "Daftar Anime", icon: ListVideo, mobile: false },
   { href: "/batch", label: "Batch", icon: Package, mobile: false },
   { href: "/watchlist", label: "Watchlist", icon: Bookmark, mobile: true },
+  { href: "/favorites", label: "Favorit", icon: Star, mobile: false },
   { href: "/profile", label: "Profil", icon: User, mobile: true },
   { href: "/settings", label: "Pengaturan", icon: Settings, mobile: false },
 ];

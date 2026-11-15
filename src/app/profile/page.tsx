@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LogOut, Bookmark, Package, ListVideo, Settings } from "lucide-react";
+import { LogOut, Bookmark, Package, ListVideo, Settings, Star } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { LayoutDashboard, User as UserIcon } from "lucide-react";
 import { getCatalog, getFavorites, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
@@ -73,6 +73,7 @@ export default async function ProfilePage() {
         </div>
       </div>
       <Link href="/watchlist" className={row}><Bookmark size={18} className="text-brand-500" /> Watchlist</Link>
+      <Link href="/favorites" className={row}><Star size={18} className="fill-amber-400 text-amber-400" /> Favorit</Link>
       <Link href="/anime" className={row}><ListVideo size={18} className="text-brand-500" /> Daftar Anime</Link>
       <Link href="/batch" className={row}><Package size={18} className="text-brand-500" /> Download Batch</Link>
       <Link href="/settings" className={row}><Settings size={18} className="text-brand-500" /> Pengaturan tema</Link>

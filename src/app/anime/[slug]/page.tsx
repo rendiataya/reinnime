@@ -68,9 +68,9 @@ export default async function AnimePage({ params, searchParams }: P) {
       <section className="relative overflow-hidden rounded-3xl">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={a.image} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
-        <div className="relative flex flex-col gap-5 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/70 to-transparent p-5 sm:flex-row md:p-8">
+        <div className="relative flex flex-col gap-5 sm:items-start bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/70 to-transparent p-5 sm:flex-row md:p-8">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a.image} alt={a.title} referrerPolicy="no-referrer" className="mx-auto aspect-[3/4] w-40 shrink-0 rounded-2xl object-cover shadow-2xl sm:mx-0 md:w-52" />
+          <img src={a.image} alt={a.title} referrerPolicy="no-referrer" className="mx-auto aspect-[3/4] h-auto w-40 shrink-0 self-center rounded-2xl object-cover shadow-2xl sm:mx-0 sm:self-start md:w-52" />
           <div className="min-w-0 flex-1">
             <h1 className="text-2xl font-extrabold md:text-3xl">{a.title}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
