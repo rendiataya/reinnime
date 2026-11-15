@@ -1,15 +1,15 @@
 import type { Tag } from "@/lib/db";
 import TagChip from "./TagChip";
 
-/** "[DEV] Name [custom tags] [Lv 7]" — DEV tag sits left of the name, level right. */
+/** "[DEV] [custom tags] Name [Lv 7]" — all tags sit left of the name, level right. */
 export default function UserBadge({
   name, level, dev, tags = [], className = "",
 }: { name: string; level: number; dev?: boolean; tags?: Tag[]; className?: string }) {
   return (
     <span className={`inline-flex min-w-0 flex-wrap items-center gap-1.5 ${className}`}>
       {dev && <DevTag />}
-      <span className="truncate font-semibold">{name}</span>
       {tags.map((t) => <TagChip key={t.id} tag={t} />)}
+      <span className="truncate font-semibold">{name}</span>
       <span className="shrink-0 rounded bg-brand-500/15 px-1.5 py-px text-[10px] font-bold text-brand-500">Lv {level}</span>
     </span>
   );

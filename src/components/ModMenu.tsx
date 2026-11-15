@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Ban, ChevronRight, Clock, MoreVertical, ShieldCheck, Trash2, User, Volume2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { blockUserAction, muteUserAction } from "@/lib/actions";
 import { MUTE_OPTIONS, untilText } from "@/lib/perms";
 
@@ -42,14 +43,37 @@ export default function ModMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; up: boolean } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const mod = useModeration(onChanged);
+
+  // The menu is portaled to <body> with fixed positioning so the comment card's
+  // overflow-hidden (needed for rounded banners) can't clip it.
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const W = 208;
+    const up = window.innerHeight - r.bottom < 300 && r.top > 300;
+    setPos({ top: up ? r.top - 4 : r.bottom + 4, left: Math.max(8, Math.min(r.right - W, window.innerWidth - W - 8)), up });
+  };
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) { setOpen(false); setSub(false); } };
+    place();
+    const close = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!menu.current?.contains(t) && !btn.current?.contains(t)) { setOpen(false); setSub(false); }
+    };
+    const shut = () => { setOpen(false); setSub(false); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    window.addEventListener("scroll", shut, true);
+    window.addEventListener("resize", shut);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", shut, true);
+      window.removeEventListener("resize", shut);
+    };
   }, [open]);
 
   const muted = target.mutedUntil > Date.now();
@@ -57,16 +81,21 @@ export default function ModMenu({
   const pick = (fn: () => void) => { fn(); setOpen(false); setSub(false); };
 
   return (
-    <div ref={box} className="relative">
+    <div className="relative">
       <button
+        ref={btn}
         onClick={() => setOpen(!open)}
         aria-label="Menu komentar"
         className="grid h-7 w-7 place-items-center rounded-full opacity-70 transition hover:bg-black/10 hover:opacity-100 dark:hover:bg-white/10"
       >
         <MoreVertical size={16} />
       </button>
-      {open && (
-        <div className="surface bordered absolute right-0 top-full z-30 mt-1 w-52 overflow-hidden rounded-xl border py-1 text-[var(--text)] shadow-2xl">
+      {open && pos && createPortal(
+        <div
+          ref={menu}
+          style={{ position: "fixed", top: pos.top, left: pos.left, transform: pos.up ? "translateY(-100%)" : undefined }}
+          className="surface bordered z-[60] w-52 overflow-hidden rounded-xl border py-1 text-[var(--text)] shadow-2xl"
+        >
           <Link href={`/u/${target.uid}`} className={item}><User size={15} /> Lihat profil</Link>
           {onDelete && (
             <button className={item} onClick={() => pick(onDelete)}><Trash2 size={15} /> Hapus komentar</button>
@@ -103,7 +132,8 @@ export default function ModMenu({
               )}
             </>
           )}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
