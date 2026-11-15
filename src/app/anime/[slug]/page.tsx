@@ -8,6 +8,7 @@ import { getCatalog, getComments, getLikes, inWatchlist } from "@/lib/db";
 import { LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
 import Comments from "@/components/Comments";
 import Synopsis from "@/components/Synopsis";
+import RangeTabs from "@/components/RangeTabs";
 
 type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ eps?: string }> };
 
@@ -103,21 +104,11 @@ export default async function AnimePage({ params, searchParams }: P) {
         <section className="surface bordered rounded-2xl border p-4 md:p-5 lg:col-span-2">
           <h2 className="mb-3 text-lg font-bold">Daftar Episode ({a.episodes.length})</h2>
           {ranges.length > 1 && (
-            <div className="no-scrollbar -mx-1 mb-3 flex gap-2 overflow-x-auto px-1">
-              {ranges.map((r) => (
-                <Link
-                  key={r.key}
-                  href={`/anime/${slug}?eps=${r.key}`}
-                  scroll={false}
-                  replace
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                    r.key === active.key ? "bg-brand-500 text-white" : "surface-2 hover:text-brand-500"
-                  }`}
-                >
-                  {r.label}
-                </Link>
-              ))}
-            </div>
+            <RangeTabs
+              ranges={ranges.map((r) => ({ key: r.key, label: r.label }))}
+              active={active.key}
+              hrefOf={`/anime/${slug}?eps=`}
+            />
           )}
           <div className="grid max-h-[560px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
             {shown.map((e) => (
