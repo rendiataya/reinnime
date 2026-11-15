@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
-import { getAnime } from "@/lib/scraper";
+import { after } from "next/server";
+import { getAnime, getEpisode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import { getComments, getLikes, inWatchlist } from "@/lib/db";
 import { LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
@@ -19,6 +20,11 @@ export default async function AnimePage({ params }: P) {
   const { slug } = await params;
   const [a, me] = await Promise.all([getAnime(slug), getMe()]);
   if (!a) notFound();
+  // warm the cache for the episodes people usually click next (newest two + the first one)
+  after(async () => {
+    const picks = [...a.episodes.slice(0, 2), a.episodes[a.episodes.length - 1]].filter(Boolean);
+    await Promise.allSettled(picks.map((e) => getEpisode(e.slug)));
+  });
   const email = me?.email;
   const target = `anime:${slug}`;
   const [likes, comments, saved] = await Promise.all([

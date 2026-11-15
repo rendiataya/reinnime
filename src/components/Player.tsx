@@ -1,25 +1,24 @@
 "use client";
 import { AlertTriangle, ChevronDown, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { probeServersAction } from "@/lib/actions";
 
-type Server = { name: string; url: string; resolution: string; alive?: boolean };
+type Server = { name: string; url: string; resolution: string };
 
 const LOAD_TIMEOUT = 12000;
 const rank = (r: string) => (r === "Auto" ? 0 : parseInt(r)) || 0;
 
 /**
  * Player that exposes only resolutions (360p/480p/…) to the user.
- * Each resolution may have several providers. If a provider fails (dead per server check,
- * iframe not loading within LOAD_TIMEOUT, or user hits "video error"), we move to the next
- * provider of the same resolution, then down to the next lower resolution.
+ * Each resolution may have several providers. A provider counts as failed when the
+ * background health check says it's dead, its iframe doesn't load within LOAD_TIMEOUT,
+ * or the user reports an error. We then try the next provider of the same resolution,
+ * then step down to the next lower resolution.
  */
 export default function Player({ servers }: { servers: Server[] }) {
   const byRes = useMemo(() => {
     const m = new Map<string, Server[]>();
-    for (const s of servers) {
-      if (s.alive === false) continue;
-      m.set(s.resolution, [...(m.get(s.resolution) || []), s]);
-    }
+    for (const s of servers) m.set(s.resolution, [...(m.get(s.resolution) || []), s]);
     return m;
   }, [servers]);
 
@@ -28,22 +27,22 @@ export default function Player({ servers }: { servers: Server[] }) {
     () => [...byRes.keys()].sort((a, b) => (a === "Auto" ? 1 : b === "Auto" ? -1 : rank(b) - rank(a))),
     [byRes],
   );
-  // default: the source site's first (preferred) working server's resolution
-  const initialRes = servers.find((s) => s.alive !== false)?.resolution || resolutions[0];
 
-  const [res, setRes] = useState(initialRes);
+  const [res, setRes] = useState(servers[0]?.resolution);
   const [idx, setIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
+  const [dead, setDead] = useState<Set<string>>(new Set());
   const failed = useRef(new Set<string>());
 
   const current = res ? byRes.get(res)?.[idx] : undefined;
 
-  /** move to next provider; when a resolution runs out, step down to the next lower one */
-  const fallback = (reason: string) => {
-    if (current) failed.current.add(current.url);
-    const order = [...resolutions.slice(resolutions.indexOf(res!)), ...resolutions.slice(0, resolutions.indexOf(res!))];
+  /** move to next working provider; when a resolution runs out, step down to the next one */
+  const fallback = (reason: string, from = current) => {
+    if (from) failed.current.add(from.url);
+    const start = Math.max(0, resolutions.indexOf(res!));
+    const order = [...resolutions.slice(start), ...resolutions.slice(0, start)];
     for (const r of order) {
       const list = byRes.get(r) || [];
       const next = list.findIndex((s) => !failed.current.has(s.url));
@@ -57,6 +56,26 @@ export default function Player({ servers }: { servers: Server[] }) {
     }
     setNotice("Semua server gagal dimuat. Coba muat ulang halaman nanti.");
   };
+
+  // background health check — runs after the player is already on screen
+  useEffect(() => {
+    let alive = true;
+    probeServersAction(servers.map((s) => s.url))
+      .then((ok) => {
+        if (!alive) return;
+        const d = new Set(servers.filter((_, i) => ok[i] === false).map((s) => s.url));
+        d.forEach((u) => failed.current.add(u));
+        setDead(d);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [servers]);
+
+  // if the provider we're on turned out dead, skip it right away
+  useEffect(() => {
+    if (current && dead.has(current.url)) fallback("Server sedang mati.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dead]);
 
   useEffect(() => {
     if (!current || loaded) return;
@@ -74,10 +93,12 @@ export default function Player({ servers }: { servers: Server[] }) {
   if (!resolutions.length || !current)
     return <div className="surface-2 muted grid aspect-video place-items-center rounded-2xl">Video belum tersedia.</div>;
 
+  const live = (r: string) => (byRes.get(r) || []).filter((s) => !dead.has(s.url));
   const pick = (r: string) => {
-    failed.current.clear();
+    failed.current = new Set(dead);
+    const i = (byRes.get(r) || []).findIndex((s) => !dead.has(s.url));
     setRes(r);
-    setIdx(0);
+    setIdx(Math.max(0, i));
     setLoaded(false);
     setOpen(false);
   };
@@ -114,14 +135,14 @@ export default function Player({ servers }: { servers: Server[] }) {
           </button>
           {open && (
             <div className="surface bordered absolute left-0 top-full z-20 mt-2 w-40 overflow-hidden rounded-xl border shadow-xl">
-              {resolutions.map((r) => (
+              {resolutions.filter((r) => live(r).length).map((r) => (
                 <button
                   key={r}
                   onClick={() => pick(r)}
                   className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-brand-500/10 ${r === res ? "font-bold text-brand-500" : ""}`}
                 >
                   {r}
-                  <span className="muted text-xs">{byRes.get(r)!.length} server</span>
+                  <span className="muted text-xs">{live(r).length} server</span>
                 </button>
               ))}
             </div>

@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { after } from "next/server";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, List } from "lucide-react";
-import { getEpisode, isEmbedAlive } from "@/lib/scraper";
+import { ChevronLeft, ChevronRight, Heart, List } from "lucide-react";
+import { getEpisode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import { getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
@@ -17,29 +19,34 @@ export async function generateMetadata({ params }: P) {
   return { title: e?.title || "Nonton" };
 }
 
+/**
+ * Only the scraped episode data blocks the first paint. Likes and comments stream in
+ * afterwards (Suspense), server health checks run client-side, and the next/prev
+ * episodes are pre-fetched into the cache after the response is sent.
+ */
 export default async function WatchPage({ params }: P) {
   const { slug } = await params;
-  const [ep, me] = await Promise.all([getEpisode(slug), getMe()]);
+  const ep = await getEpisode(slug);
   if (!ep) notFound();
-  const email = me?.email;
+
+  after(async () => {
+    await Promise.allSettled([ep.next && getEpisode(ep.next), ep.prev && getEpisode(ep.prev)]);
+  });
+
   const target = `ep:${slug}`;
-  const [likes, comments, alive] = await Promise.all([
-    getLikes(target, email),
-    getComments(target),
-    Promise.all(ep.servers.map((s) => isEmbedAlive(s.url))),
-  ]);
-  const servers = ep.servers.map((s, i) => ({ ...s, alive: alive[i] }));
   const nav = "surface bordered flex items-center gap-1 rounded-full border px-4 py-2 text-sm font-medium hover:border-brand-500 hover:text-brand-500";
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      {me && <WatchTracker />}
-      <Player servers={servers} />
+      <Suspense fallback={null}><Tracker /></Suspense>
+      <Player servers={ep.servers} />
       <div>
         <h1 className="text-xl font-extrabold md:text-2xl">{ep.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Downloads groups={ep.downloads} />
-          <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!email} meta={{ animeSlug: ep.animeSlug }} />
+          <Suspense fallback={<span className="surface bordered muted flex items-center gap-2 rounded-full border px-4 py-2 text-sm"><Heart size={17} /> …</span>}>
+            <Like target={target} animeSlug={ep.animeSlug} />
+          </Suspense>
           <ShareButton title={ep.title} />
         </div>
       </div>
@@ -48,7 +55,24 @@ export default async function WatchPage({ params }: P) {
         {ep.animeSlug && <Link href={`/anime/${ep.animeSlug}`} className={nav}><List size={16} /> Semua Episode</Link>}
         {ep.next ? <Link href={`/watch/${ep.next}`} className={nav}>Next <ChevronRight size={16} /></Link> : <span />}
       </div>
-      <Comments target={target} initial={comments} me={publicMe(me)} />
+      <Suspense fallback={<div className="surface bordered h-40 animate-pulse rounded-2xl border" />}>
+        <CommentsSection target={target} />
+      </Suspense>
     </div>
   );
+}
+
+async function Tracker() {
+  return (await getMe()) ? <WatchTracker /> : null;
+}
+
+async function Like({ target, animeSlug }: { target: string; animeSlug?: string }) {
+  const me = await getMe();
+  const likes = await getLikes(target, me?.email);
+  return <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!me} meta={{ animeSlug }} />;
+}
+
+async function CommentsSection({ target }: { target: string }) {
+  const [me, comments] = await Promise.all([getMe(), getComments(target)]);
+  return <Comments target={target} initial={comments} me={publicMe(me)} />;
 }

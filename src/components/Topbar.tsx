@@ -3,7 +3,7 @@ import { Play } from "lucide-react";
 import { getMe } from "@/lib/me";
 import SearchBox from "./SearchBox";
 import ThemeToggle from "./ThemeToggle";
-import { Avatar } from "./UserBadge";
+import { Avatar, DevTag } from "./UserBadge";
 
 export default async function Topbar() {
   const me = await getMe();
@@ -24,7 +24,7 @@ export default async function Topbar() {
         {me ? (
           <Link href="/profile" className="flex shrink-0 items-center gap-2" aria-label="Profil">
             <span className="hidden text-right text-xs leading-tight lg:block">
-              <span className="block font-semibold">{me.name}</span>
+              <span className="flex items-center justify-end gap-1.5 font-semibold">{me.dev && <DevTag />}{me.name}</span>
               <span className="muted">Lv {me.level}</span>
             </span>
             <Avatar src={me.image} name={me.name} />

@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import * as store from "@/lib/db";
+import { isEmbedAlive } from "@/lib/scraper";
 
 async function requireUser() {
   const s = await auth();
@@ -46,6 +47,12 @@ export async function deleteCommentAction(target: string, id: string) {
   if (!okTarget(target)) throw new Error("bad target");
   const u = await requireUser();
   return store.deleteComment(target, id, u.email);
+}
+
+/** Health-check embed URLs in the background (the watch page no longer waits for this). */
+export async function probeServersAction(urls: string[]) {
+  const list = urls.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 12);
+  return Promise.all(list.map((u) => isEmbedAlive(u)));
 }
 
 export async function watchBeatAction() {
