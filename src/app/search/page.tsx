@@ -5,7 +5,7 @@ import { withLikes } from "@/lib/withLikes";
 import Pager from "@/components/Pager";
 import SectionTitle from "@/components/SectionTitle";
 
-export const metadata = { title: "Cari" };
+export const metadata = { title: "Cari", robots: { index: false, follow: true } };
 
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string; page?: string }> }) {
   const sp = await searchParams;

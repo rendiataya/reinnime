@@ -14,7 +14,8 @@ type P = { params: Promise<{ uid: string }> };
 export async function generateMetadata({ params }: P) {
   const { uid } = await params;
   const p = /^[0-9a-f]{16}$/.test(uid) ? await getProfileByUid(uid).catch(() => null) : null;
-  return { title: p ? `Profil ${p.name}` : "Profil" };
+  // user profiles stay out of search engines (privacy)
+  return { title: p ? `Profil ${p.name}` : "Profil", robots: { index: false, follow: true } };
 }
 
 export default async function PublicProfile({ params }: P) {

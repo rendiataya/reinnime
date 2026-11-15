@@ -15,8 +15,17 @@ import { LikeButton, ShareButton } from "@/components/Actions";
 type P = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: P) {
-  const e = await getEpisode((await params).slug).catch(() => null);
-  return { title: e?.title || "Nonton" };
+  const slug = (await params).slug;
+  const e = await getEpisode(slug).catch(() => null);
+  if (!e) return { title: "Nonton" };
+  const title = `Nonton ${e.title} Sub Indo`;
+  const description = `Streaming dan download ${e.title} subtitle Indonesia kualitas 360p, 480p, 720p, 1080p gratis di ReinNime.`;
+  return {
+    title,
+    description,
+    alternates: { canonical: `/watch/${slug}` },
+    openGraph: { type: "video.episode", title, description, url: `/watch/${slug}` },
+  };
 }
 
 /**

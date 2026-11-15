@@ -5,7 +5,7 @@ import { getWatchlist } from "@/lib/db";
 import { CardGrid } from "@/components/AnimeCard";
 import SectionTitle from "@/components/SectionTitle";
 
-export const metadata = { title: "Watchlist" };
+export const metadata = { title: "Watchlist", robots: { index: false, follow: true } };
 
 export default async function WatchlistPage() {
   const session = await auth();

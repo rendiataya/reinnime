@@ -4,7 +4,7 @@ import { getMe } from "@/lib/me";
 import { can } from "@/lib/perms";
 import Dashboard from "./Dashboard";
 
-export const metadata = { title: "Dashboard" };
+export const metadata = { title: "Dashboard", robots: { index: false, follow: true } };
 
 export default async function DashboardPage() {
   const me = await getMe();

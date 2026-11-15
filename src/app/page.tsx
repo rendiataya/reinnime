@@ -4,6 +4,7 @@ import { ChevronRight, Clock, Flame, SortAsc, Radio, CheckCircle2, Film, Package
 import { getAnime, getAnimeList, getLatest, getTop10, GENRES, type Card } from "@/lib/scraper";
 import { annGiftState, getActiveAnnouncements, getCatalog, getRecommended, saveAnimeMeta } from "@/lib/db";
 import { getMe } from "@/lib/me";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import { withLikes } from "@/lib/withLikes";
 import AnimeCard, { CardGrid } from "@/components/AnimeCard";
@@ -12,6 +13,7 @@ import ScrollRow from "@/components/ScrollRow";
 import SectionTitle from "@/components/SectionTitle";
 
 export const revalidate = 300;
+export const metadata = { alternates: { canonical: "/" } };
 
 const EXPLORE = [
   { href: "/latest", label: "Episode Terbaru", icon: Clock },
@@ -48,8 +50,31 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
     recommendedCards(rec),
   ]);
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": `${SITE_URL}/#website`,
+        url: `${SITE_URL}/`,
+        name: SITE_NAME,
+        alternateName: ["Rein Nime", "ReinNime Sub Indo"],
+        description: SITE_DESCRIPTION,
+        inLanguage: "id-ID",
+        potentialAction: {
+          "@type": "SearchAction",
+          target: { "@type": "EntryPoint", urlTemplate: `${SITE_URL}/search?q={search_term_string}` },
+          "query-input": "required name=search_term_string",
+        },
+      },
+      { "@type": "Organization", "@id": `${SITE_URL}/#org`, name: SITE_NAME, url: `${SITE_URL}/`, logo: `${SITE_URL}/icon.svg` },
+    ],
+  };
+
   return (
     <div className="space-y-8 md:space-y-10">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <h1 className="sr-only">{SITE_NAME} — {SITE_TAGLINE}</h1>
       {announcements.length > 0 && (
         <AnnouncementBar items={announcements} gifts={annGifts} catalog={catalog || undefined} authed={!!me} />
       )}

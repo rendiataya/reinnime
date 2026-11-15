@@ -9,7 +9,13 @@ type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ page?: str
 const nameOf = (slug: string) => GENRES.find((g) => g.slug === slug)?.name || slug.replace(/-/g, " ");
 
 export async function generateMetadata({ params }: P) {
-  return { title: `Genre ${nameOf((await params).slug)}` };
+  const slug = (await params).slug;
+  const name = nameOf(slug);
+  return {
+    title: `Anime ${name} Sub Indo`,
+    description: `Daftar anime genre ${name} subtitle Indonesia terlengkap. Nonton dan download gratis di ReinNime.`,
+    alternates: { canonical: `/genre/${slug}` },
+  };
 }
 
 export default async function GenrePage({ params, searchParams }: P) {

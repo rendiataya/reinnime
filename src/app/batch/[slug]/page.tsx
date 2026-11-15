@@ -6,8 +6,14 @@ import { ShareButton } from "@/components/Actions";
 type P = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: P) {
-  const b = await getBatch((await params).slug).catch(() => null);
-  return { title: b?.title || "Batch" };
+  const slug = (await params).slug;
+  const b = await getBatch(slug).catch(() => null);
+  if (!b) return { title: "Batch" };
+  return {
+    title: `Download ${b.title} Sub Indo`,
+    description: `Download batch ${b.title} subtitle Indonesia lengkap berbagai resolusi di ReinNime.`,
+    alternates: { canonical: `/batch/${slug}` },
+  };
 }
 
 export default async function BatchPage({ params }: P) {

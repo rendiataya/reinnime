@@ -6,7 +6,7 @@ import { withLikes } from "@/lib/withLikes";
 import { CardGrid } from "@/components/AnimeCard";
 import SectionTitle from "@/components/SectionTitle";
 
-export const metadata = { title: "Favorit" };
+export const metadata = { title: "Favorit", robots: { index: false, follow: true } };
 
 export default async function FavoritesPage() {
   const me = await getMe();

@@ -1,7 +1,7 @@
 import SectionTitle from "@/components/SectionTitle";
 import SettingsForm from "./SettingsForm";
 
-export const metadata = { title: "Pengaturan" };
+export const metadata = { title: "Pengaturan", robots: { index: false, follow: true } };
 
 export default function SettingsPage() {
   return (

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { LogoMark } from "@/components/Logo";
 import { auth, signIn } from "@/auth";
 
-export const metadata = { title: "Masuk" };
+export const metadata = { title: "Masuk", robots: { index: false, follow: true } };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string; error?: string }> }) {
   const session = await auth();

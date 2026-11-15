@@ -11,7 +11,7 @@ import { getMe } from "@/lib/me";
 import ProfileEditor from "./ProfileEditor";
 import ThemeToggle from "@/components/ThemeToggle";
 
-export const metadata = { title: "Profil" };
+export const metadata = { title: "Profil", robots: { index: false, follow: true } };
 
 export default async function ProfilePage() {
   const session = await auth();

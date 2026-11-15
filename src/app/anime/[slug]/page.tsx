@@ -9,6 +9,7 @@ import { FavoriteButton, LikeButton, ShareButton, WatchlistButton } from "@/comp
 import Comments from "@/components/Comments";
 import Synopsis from "@/components/Synopsis";
 import RangeTabs from "@/components/RangeTabs";
+import { SITE_URL } from "@/lib/site";
 
 type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ eps?: string }> };
 
@@ -32,8 +33,21 @@ function episodeRanges(episodes: Episode[]) {
 }
 
 export async function generateMetadata({ params }: P) {
-  const a = await getAnime((await params).slug).catch(() => null);
-  return { title: a?.title || "Anime", description: a?.synopsis?.slice(0, 160) };
+  const slug = (await params).slug;
+  const a = await getAnime(slug).catch(() => null);
+  if (!a) return { title: "Anime" };
+  const title = `Nonton ${a.title} Sub Indo`;
+  const description =
+    (a.synopsis ? `${a.synopsis.slice(0, 120).trim()}… ` : "") +
+    `Streaming & download ${a.title} subtitle Indonesia gratis di ReinNime.`;
+  return {
+    title,
+    description,
+    keywords: [a.title, `${a.title} sub indo`, `nonton ${a.title}`, `download ${a.title}`, ...a.genres.map((g) => g.name)],
+    alternates: { canonical: `/anime/${slug}` },
+    openGraph: { type: "video.tv_show", title, description, url: `/anime/${slug}`, images: a.image ? [{ url: a.image }] : undefined },
+    twitter: { card: "summary_large_image", title, description, images: a.image ? [a.image] : undefined },
+  };
 }
 
 export default async function AnimePage({ params, searchParams }: P) {
@@ -63,8 +77,21 @@ export default async function AnimePage({ params, searchParams }: P) {
   ]);
   const first = a.episodes[a.episodes.length - 1];
 
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "TVSeries",
+    name: a.title,
+    url: `${SITE_URL}/anime/${slug}`,
+    image: a.image || undefined,
+    description: a.synopsis || undefined,
+    genre: a.genres.map((g) => g.name),
+    numberOfEpisodes: a.episodes.length || undefined,
+    inLanguage: "ja",
+  };
+
   return (
     <div className="space-y-6">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <section className="relative overflow-hidden rounded-3xl">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={a.image} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
