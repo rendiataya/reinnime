@@ -11,6 +11,7 @@ import { untilText } from "@/lib/perms";
 import TagChip, { BannerLayer, TAG_ICONS, bannerStyle } from "@/components/TagChip";
 import UserBadge, { Avatar } from "@/components/UserBadge";
 import UserAdmin from "@/components/UserAdmin";
+import { useDialog } from "@/components/Dialog";
 
 type Catalog = { tags: Record<string, Tag>; banners: Record<string, Banner> };
 type Row = {
@@ -192,6 +193,7 @@ const blankTag = (): Tag => ({ id: "", label: "", color: "#ffffff", bg: "#8b5cf6
 
 function TagsTab({ catalog }: { catalog: Catalog }) {
   const router = useRouter();
+  const dialog = useDialog();
   const [t, setT] = useState<Tag>(blankTag());
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
@@ -264,9 +266,14 @@ function TagsTab({ catalog }: { catalog: Catalog }) {
               <button
                 aria-label="Hapus"
                 className="muted hover:text-red-500"
-                onClick={() => {
-                  if (!confirm(`Hapus tag "${x.label}"? Tag ini juga dicabut dari semua user.`)) return;
-                  start(async () => { await deleteTagAction(x.id); router.refresh(); });
+                onClick={async () => {
+                  const ok = await dialog.confirm({
+                    title: `Hapus tag "${x.label}"?`,
+                    message: "Tag ini juga akan dicabut dari semua user yang memilikinya.",
+                    confirmText: "Hapus tag",
+                    tone: "danger",
+                  });
+                  if (ok) start(async () => { await deleteTagAction(x.id); router.refresh(); });
                 }}
               >
                 <Trash2 size={15} />
@@ -302,6 +309,7 @@ async function toBannerDataUrl(file: File) {
 
 function BannersTab({ catalog }: { catalog: Catalog }) {
   const router = useRouter();
+  const dialog = useDialog();
   const [b, setB] = useState<Banner>(blankBanner());
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
@@ -402,9 +410,14 @@ function BannersTab({ catalog }: { catalog: Catalog }) {
                   <button
                     aria-label="Hapus"
                     className="grid h-7 w-7 place-items-center rounded-full bg-black/40 hover:bg-red-500"
-                    onClick={() => {
-                      if (!confirm(`Hapus banner "${x.name}"? Banner ini juga dicabut dari semua user.`)) return;
-                      start(async () => { await deleteBannerAction(x.id); router.refresh(); });
+                    onClick={async () => {
+                      const ok = await dialog.confirm({
+                        title: `Hapus banner "${x.name}"?`,
+                        message: "Banner ini juga akan dicabut dari semua user yang memilikinya.",
+                        confirmText: "Hapus banner",
+                        tone: "danger",
+                      });
+                      if (ok) start(async () => { await deleteBannerAction(x.id); router.refresh(); });
                     }}
                   >
                     <Trash2 size={13} />

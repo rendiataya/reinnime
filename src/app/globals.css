@@ -42,10 +42,15 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.surface { background: var(--surface); }
-.surface-2 { background: var(--surface-2); }
-.muted { color: var(--muted); }
-.bordered { border-color: var(--border); }
+/* In the components layer so Tailwind utilities (bg-brand-500, text-white, hover:…)
+   always win over these base colors — otherwise e.g. an active "surface bg-brand-500"
+   button stays white with white text in light mode. */
+@layer components {
+  .surface { background: var(--surface); }
+  .surface-2 { background: var(--surface-2); }
+  .muted { color: var(--muted); }
+  .bordered { border-color: var(--border); }
+}
 
 /* DEV tag: animated gradient + periodic light sweep */
 .dev-tag { background-size: 200% 100%; animation: dev-flow 4s linear infinite; }
@@ -55,6 +60,7 @@ body {
   transform: translateX(-120%); animation: dev-shine 3.2s ease-in-out infinite;
 }
 @keyframes dev-flow { to { background-position: 200% 0; } }
+@keyframes dlg-in { from { opacity: 0; transform: translateY(8px) scale(.97); } }
 .tag-flow { animation: dev-flow 4s linear infinite; }
 @keyframes dev-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
 @media (prefers-reduced-motion: reduce) { .dev-tag, .dev-tag::after { animation: none; } }

@@ -10,6 +10,7 @@ import { untilText } from "@/lib/perms";
 import UserBadge, { Avatar } from "./UserBadge";
 import TagChip, { BannerLayer, bannerStyle } from "./TagChip";
 import ModMenu, { type ModTarget } from "./ModMenu";
+import { useDialog } from "./Dialog";
 
 export type Catalog = { tags: Record<string, Tag>; banners: Record<string, Banner> };
 type GiftDraft = { kind: "banner" | "tag"; itemId: string; total: number };
@@ -282,9 +283,18 @@ export default function Comments({
     setList((l) => l.map(fix));
   };
 
-  const remove = (c: Comment) => {
+  const dialog = useDialog();
+  const remove = async (c: Comment) => {
     const whose = me && me.uid !== c.uid ? ` milik ${c.name}` : "";
-    if (!confirm(c.parentId ? `Hapus balasan${whose} ini?` : `Hapus komentar${whose} ini beserta balasannya?`)) return;
+    const ok = await dialog.confirm({
+      title: c.parentId ? `Hapus balasan${whose}?` : `Hapus komentar${whose}?`,
+      message: c.parentId
+        ? "Balasan ini akan dihapus permanen."
+        : "Komentar ini beserta semua balasannya akan dihapus permanen.",
+      confirmText: "Hapus",
+      tone: "danger",
+    });
+    if (!ok) return;
     start(async () => {
       if (!(await deleteCommentAction(target, c.id))) return;
       setList((l) =>

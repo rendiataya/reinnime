@@ -6,18 +6,24 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { blockUserAction, muteUserAction } from "@/lib/actions";
 import { MUTE_OPTIONS, untilText } from "@/lib/perms";
+import { useDialog } from "./Dialog";
 
 export type ModTarget = { uid: string; name: string; mutedUntil: number; blocked: boolean };
 
 /** Runs a moderation action and reports the result. Shared by the ⋮ menu and the profile panel. */
 export function useModeration(onDone?: (patch: Partial<ModTarget>) => void) {
   const router = useRouter();
+  const dialog = useDialog();
   const [pending, start] = useTransition();
-  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, patch: Partial<ModTarget>, confirmText?: string) => {
-    if (confirmText && !confirm(confirmText)) return;
+  const run = async (
+    fn: () => Promise<{ ok: boolean; error?: string }>,
+    patch: Partial<ModTarget>,
+    ask?: { title: string; message: string; confirmText: string },
+  ) => {
+    if (ask && !(await dialog.confirm({ ...ask, tone: "danger" }))) return;
     start(async () => {
       const r = await fn();
-      if (!r.ok) return alert(r.error || "Gagal.");
+      if (!r.ok) return void dialog.alert({ title: "Gagal", message: r.error || "Terjadi kesalahan." });
       onDone?.(patch);
       router.refresh();
     });
@@ -26,7 +32,12 @@ export function useModeration(onDone?: (patch: Partial<ModTarget>) => void) {
     pending,
     mute: (t: ModTarget, min: number) => run(() => muteUserAction(t.uid, min), { mutedUntil: Date.now() + min * 60_000 }),
     unmute: (t: ModTarget) => run(() => muteUserAction(t.uid, 0), { mutedUntil: 0 }),
-    block: (t: ModTarget) => run(() => blockUserAction(t.uid, true), { blocked: true }, `Blokir ${t.name}? Akun ini tidak akan bisa masuk dan berinteraksi.`),
+    block: (t: ModTarget) =>
+      run(() => blockUserAction(t.uid, true), { blocked: true }, {
+        title: `Blokir ${t.name}?`,
+        message: "Akun ini tidak akan bisa masuk, berkomentar, atau berinteraksi sampai blokirnya dibuka.",
+        confirmText: "Blokir",
+      }),
     unblock: (t: ModTarget) => run(() => blockUserAction(t.uid, false), { blocked: false }),
   };
 }
