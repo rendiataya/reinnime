@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         allow: "/",
         // private / per-user pages and APIs don't belong in search results
-        disallow: ["/api/", "/dashboard", "/profile", "/settings", "/login", "/watchlist", "/favorites"],
+        disallow: ["/api/", "/dashboard", "/profile", "/settings", "/login", "/watchlist", "/favorites", "/history"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,

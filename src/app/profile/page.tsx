@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { LogOut, Bookmark, Package, ListVideo, Settings, Star } from "lucide-react";
 import { auth, signOut } from "@/auth";
-import { LayoutDashboard, User as UserIcon } from "lucide-react";
+import { History as HistoryIcon, LayoutDashboard, LayoutGrid, User as UserIcon } from "lucide-react";
 import { getCatalog, getFavorites, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
 import FavoritesSection from "@/components/FavoritesSection";
 import { can } from "@/lib/perms";
@@ -74,6 +74,8 @@ export default async function ProfilePage() {
       </div>
       <Link href="/watchlist" className={row}><Bookmark size={18} className="text-brand-500" /> Watchlist</Link>
       <Link href="/favorites" className={row}><Star size={18} className="fill-amber-400 text-amber-400" /> Favorit</Link>
+      <Link href="/history" className={row}><HistoryIcon size={18} className="text-brand-500" /> Riwayat & Progres Nonton</Link>
+      <Link href="/genre" className={row}><LayoutGrid size={18} className="text-brand-500" /> Genre</Link>
       <Link href="/anime" className={row}><ListVideo size={18} className="text-brand-500" /> Daftar Anime</Link>
       <Link href="/batch" className={row}><Package size={18} className="text-brand-500" /> Download Batch</Link>
       <Link href="/settings" className={row}><Settings size={18} className="text-brand-500" /> Pengaturan tema</Link>

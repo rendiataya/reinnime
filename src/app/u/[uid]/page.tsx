@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Ban, CalendarDays, Clock, MessageSquare, Pencil } from "lucide-react";
-import { getCatalog, getFavorites, getProfileByUid, isProtected, levelInfo } from "@/lib/db";
+import { getCatalog, getFavorites, getHistory, getProfileByUid, isProtected, levelInfo } from "@/lib/db";
+import HistoryList from "@/components/HistoryList";
+import { History as HistoryIcon } from "lucide-react";
 import FavoritesSection from "@/components/FavoritesSection";
 import { getMe } from "@/lib/me";
 import { can, untilText } from "@/lib/perms";
@@ -21,7 +23,9 @@ export async function generateMetadata({ params }: P) {
 export default async function PublicProfile({ params }: P) {
   const { uid } = await params;
   if (!/^[0-9a-f]{16}$/.test(uid)) notFound();
-  const [p, me, catalog, favs] = await Promise.all([getProfileByUid(uid), getMe(), getCatalog(), getFavorites(uid).catch(() => [])]);
+  const [p, me, catalog, favs, history] = await Promise.all([
+    getProfileByUid(uid), getMe(), getCatalog(), getFavorites(uid).catch(() => []), getHistory(uid, 30).catch(() => []),
+  ]);
   if (!p) notFound();
 
   const banner = p.banner ? catalog.banners[p.banner] : undefined;
@@ -81,6 +85,15 @@ export default async function PublicProfile({ params }: P) {
       </section>
 
       <FavoritesSection items={favs} own={isMe} />
+
+      <section className="surface bordered rounded-2xl border p-4 md:p-5">
+        <div className="mb-3 flex items-baseline justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-bold"><HistoryIcon size={18} className="text-brand-500" /> Riwayat Nonton</h2>
+          {isMe && <Link href="/history" className="text-xs font-semibold text-brand-500 hover:underline">Lihat semua</Link>}
+        </div>
+        <p className="muted -mt-1 mb-3 text-[11px]">Episode dihitung selesai jika ditonton ≥ 80% (±19 menit). Waktu dihitung dari halaman nonton yang terbuka & aktif.</p>
+        <HistoryList items={history} own={isMe} />
+      </section>
 
       {canMod && me && (
         <UserAdmin

@@ -4,7 +4,9 @@ import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
 import { episodeThumbs, getAnime, getEpisode, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
-import { getCatalog, getComments, getLikes, inWatchlist, isFavorite } from "@/lib/db";
+import {
+  DONE_RATIO, EP_SECONDS, getAnimeProgress, getCatalog, getComments, getHistoryEntry, getLikes, inWatchlist, isFavorite,
+} from "@/lib/db";
 import { FavoriteButton, LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
 import Comments from "@/components/Comments";
 import Synopsis from "@/components/Synopsis";
@@ -76,6 +78,13 @@ export default async function AnimePage({ params, searchParams }: P) {
     me ? isFavorite(me.uid, slug) : false,
   ]);
   const first = a.episodes[a.episodes.length - 1];
+  // the viewer's own progress on this series (seconds watched per episode)
+  const [progress, histEntry] = me
+    ? await Promise.all([getAnimeProgress(me.uid, slug).catch(() => ({}) as Record<string, number>), getHistoryEntry(me.uid, slug).catch(() => null)])
+    : [{} as Record<string, number>, null];
+  const lastEp = histEntry?.lastEp;
+  const doneSec = EP_SECONDS * DONE_RATIO;
+  const pctOf = (sec: number) => Math.max(4, Math.min(100, Math.round((sec / EP_SECONDS) * 100)));
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -110,7 +119,11 @@ export default async function AnimePage({ params, searchParams }: P) {
             </div>
             <Synopsis text={a.synopsis} />
             <div className="mt-4 flex flex-wrap gap-2">
-              {first && (
+              {lastEp ? (
+                <Link href={`/watch/${lastEp.slug}`} className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600">
+                  <Play size={16} fill="currentColor" /> Lanjut Ep {lastEp.number || "?"}
+                </Link>
+              ) : first && (
                 <Link href={`/watch/${first.slug}`} className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600">
                   <Play size={16} fill="currentColor" /> Tonton Ep {first.number || 1}
                 </Link>
@@ -146,6 +159,19 @@ export default async function AnimePage({ params, searchParams }: P) {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={thumbs[e.slug] || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${thumbs[e.slug] ? "" : "opacity-60 blur-[1px]"}`} />
                   <span className="absolute bottom-1 left-1 rounded bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">EP {e.number || "?"}</span>
+                  {progress[e.slug] !== undefined && (
+                    <>
+                      {progress[e.slug] >= doneSec && (
+                        <span className="absolute right-1 top-1 rounded bg-emerald-500 px-1 py-0.5 text-[9px] font-bold text-white">✓ Ditonton</span>
+                      )}
+                      <span className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
+                        <span
+                          className={`block h-full ${progress[e.slug] >= doneSec ? "bg-emerald-500" : "bg-brand-500"}`}
+                          style={{ width: `${pctOf(progress[e.slug])}%` }}
+                        />
+                      </span>
+                    </>
+                  )}
                 </div>
                 <div className="min-w-0">
                   <p className="line-clamp-2 text-sm font-medium group-hover:text-brand-500">

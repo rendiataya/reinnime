@@ -47,7 +47,7 @@ export default async function WatchPage({ params }: P) {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <Suspense fallback={null}><Tracker /></Suspense>
+      <Suspense fallback={null}><Tracker ep={{ slug, animeSlug: ep.animeSlug, title: ep.title }} /></Suspense>
       <Player servers={ep.servers} />
       <div>
         <h1 className="text-xl font-extrabold md:text-2xl">{ep.title}</h1>
@@ -71,8 +71,8 @@ export default async function WatchPage({ params }: P) {
   );
 }
 
-async function Tracker() {
-  return (await getMe()) ? <WatchTracker /> : null;
+async function Tracker({ ep }: { ep: { slug: string; animeSlug?: string; title: string } }) {
+  return (await getMe()) ? <WatchTracker ep={ep} /> : null;
 }
 
 async function Like({ target, animeSlug }: { target: string; animeSlug?: string }) {

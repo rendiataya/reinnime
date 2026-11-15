@@ -25,6 +25,7 @@ type Store = {
   zrange(k: string, a: number, b: number, o: { rev: true; withScores: true }): Promise<(string | number)[]>;
   zmscore(k: string, m: string[]): Promise<(number | null)[] | null>;
   hmget(k: string, ...f: string[]): Promise<Record<string, unknown> | null>;
+  del(k: string): Promise<unknown>;
 };
 
 function memory(): Store {
@@ -53,6 +54,7 @@ function memory(): Store {
     },
     async zmscore(k, ms) { const h = hash(k); return ms.map((x) => (h.has(x) ? Number(h.get(x)) : null)); },
     async hmget(k, ...f) { const h = hash(k); return Object.fromEntries(f.map((x) => [x, h.get(x) ?? null])); },
+    async del(k) { m.delete(k); },
   };
 }
 
@@ -439,14 +441,99 @@ export async function addWatchBeat(email: string) {
   const last = Number(h.lastBeat || 0);
   const gap = (now - last) / 1000;
   await db.hset(key, { lastBeat: now });
-  if (!last || gap < 45) return toProfile(uid, h);
+  if (!last || gap < 45) return { profile: toProfile(uid, h), credit: 0 };
   const credit = Math.min(Math.round(gap), 75);
-  if (gap > 150) return toProfile(uid, h); // tab was idle / closed — don't credit the gap
+  if (gap > 150) return { profile: toProfile(uid, h), credit: 0 }; // tab was idle / closed — don't credit the gap
   await db.hincrby(key, "watchSec", credit);
   const before = toProfile(uid, h);
   const after = toProfile(uid, { ...h, watchSec: Number(h.watchSec || 0) + credit });
   if (after.level > before.level) await bumpVersion(); // level-up shows next to the name
-  return after;
+  return { profile: after, credit };
+}
+
+/* ---------- watch history & per-episode progress ---------- */
+/**
+ * The video plays inside a third-party iframe, so its playback position can't be read.
+ * Progress = seconds the episode page was actually open & visible (credited per heartbeat,
+ * same anti-cheat rules as XP). An episode counts as "selesai" at ≥ 80% of ~24 minutes.
+ */
+export const EP_SECONDS = 24 * 60;
+export const DONE_RATIO = 0.8;
+const MAX_HISTORY = 100;
+
+export type HistEntry = {
+  animeSlug: string;
+  animeTitle: string;
+  image: string;
+  lastEp: { slug: string; number: string; title: string };
+  updatedAt: number;
+};
+export type HistView = HistEntry & {
+  episodes: { slug: string; sec: number }[]; // every episode with recorded time
+  started: number;
+  completed: number;
+  totalSec: number;
+  lastSec: number; // seconds on the last-watched episode
+};
+
+export async function recordWatch(
+  uid: string,
+  info: { animeSlug: string; animeTitle: string; image: string; epSlug: string; epNumber: string; epTitle: string },
+  credit: number,
+) {
+  if (credit > 0) await db.hincrby(`prog:${uid}:${info.animeSlug}`, info.epSlug, credit);
+  else await db.hincrby(`prog:${uid}:${info.animeSlug}`, info.epSlug, 0); // register the visit
+  const entry: HistEntry = {
+    animeSlug: info.animeSlug,
+    animeTitle: info.animeTitle,
+    image: info.image,
+    lastEp: { slug: info.epSlug, number: info.epNumber, title: info.epTitle },
+    updatedAt: Date.now(),
+  };
+  await db.hset(`hist:${uid}`, { [info.animeSlug]: JSON.stringify(entry) });
+  // keep the list bounded: drop the oldest series beyond MAX_HISTORY
+  const all = (await db.hgetall(`hist:${uid}`)) || {};
+  const keys = Object.keys(all);
+  if (keys.length > MAX_HISTORY) {
+    const old = Object.values(all).map((v) => parse<HistEntry>(v)).sort((a, b) => a.updatedAt - b.updatedAt).slice(0, keys.length - MAX_HISTORY);
+    for (const o of old) { await db.hdel(`hist:${uid}`, o.animeSlug); await db.del(`prog:${uid}:${o.animeSlug}`); }
+  }
+}
+
+/** One series' history entry (last episode watched), without loading progress for all series. */
+export async function getHistoryEntry(uid: string, animeSlug: string): Promise<HistEntry | null> {
+  const h = await db.hmget(`hist:${uid}`, animeSlug);
+  const v = h?.[animeSlug];
+  return v ? parse<HistEntry>(v) : null;
+}
+
+/** Seconds watched per episode slug for one series. */
+export async function getAnimeProgress(uid: string, animeSlug: string): Promise<Record<string, number>> {
+  const h = (await db.hgetall(`prog:${uid}:${animeSlug}`)) || {};
+  return Object.fromEntries(Object.entries(h).map(([k, v]) => [k, Number(v) || 0]));
+}
+
+export async function getHistory(uid: string, limit = MAX_HISTORY): Promise<HistView[]> {
+  const h = (await db.hgetall(`hist:${uid}`)) || {};
+  const list = Object.values(h).map((v) => parse<HistEntry>(v)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+  const progs = await Promise.all(list.map((e) => getAnimeProgress(uid, e.animeSlug)));
+  return list.map((e, i) => {
+    const p = progs[i];
+    const episodes = Object.entries(p).map(([slug, sec]) => ({ slug, sec }));
+    return {
+      ...e,
+      episodes,
+      started: episodes.length,
+      completed: episodes.filter((x) => x.sec >= EP_SECONDS * DONE_RATIO).length,
+      totalSec: episodes.reduce((n, x) => n + x.sec, 0),
+      lastSec: p[e.lastEp.slug] || 0,
+    };
+  });
+}
+
+export async function deleteHistory(uid: string, animeSlug: string) {
+  await db.hdel(`hist:${uid}`, animeSlug);
+  await db.del(`prog:${uid}:${animeSlug}`);
 }
 
 /* ---------- watchlist ---------- */

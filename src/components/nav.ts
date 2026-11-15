@@ -1,9 +1,10 @@
-import { Home, Search, LayoutGrid, Bookmark, User, Package, ListVideo, Settings, Star } from "lucide-react";
+import { Home, Search, LayoutGrid, Bookmark, User, Package, ListVideo, Settings, Star, History } from "lucide-react";
 
 export const NAV = [
   { href: "/", label: "Home", icon: Home, mobile: true },
   { href: "/search", label: "Cari", icon: Search, mobile: true },
-  { href: "/genre", label: "Genre", icon: LayoutGrid, mobile: true },
+  { href: "/history", label: "Riwayat", icon: History, mobile: true },
+  { href: "/genre", label: "Genre", icon: LayoutGrid, mobile: false },
   { href: "/anime", label: "Daftar Anime", icon: ListVideo, mobile: false },
   { href: "/batch", label: "Batch", icon: Package, mobile: false },
   { href: "/watchlist", label: "Watchlist", icon: Bookmark, mobile: true },

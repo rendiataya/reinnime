@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import * as store from "@/lib/db";
 import { can, untilText, type Perm } from "@/lib/perms";
-import { isEmbedAlive } from "@/lib/scraper";
+import { getAnime, isEmbedAlive } from "@/lib/scraper";
 import { DEV_TAG_ID } from "@/lib/devtag";
 
 type Res<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -412,11 +412,40 @@ export async function probeServersAction(urls: string[]) {
   return Promise.all(list.map((u) => isEmbedAlive(u)));
 }
 
-export async function watchBeatAction() {
+/**
+ * Heartbeat from the watch page (every minute while visible). Credits XP and records
+ * watch history / per-episode progress for the episode being watched.
+ */
+export async function watchBeatAction(ep?: { slug: string; animeSlug?: string; title: string }) {
   const s = await auth();
   if (!s?.user?.email) return null;
-  const p = await store.addWatchBeat(s.user.email);
-  return { level: p.level, xp: p.xp };
+  const { profile, credit } = await store.addWatchBeat(s.user.email);
+  if (profile.blocked) return null;
+  if (ep && okSlug(ep.slug) && ep.animeSlug && okSlug(ep.animeSlug)) {
+    const a = await getAnime(ep.animeSlug).catch(() => null);
+    const epTitle = String(ep.title).slice(0, 200);
+    await store.recordWatch(
+      profile.uid,
+      {
+        animeSlug: ep.animeSlug,
+        animeTitle: a?.title || epTitle.replace(/\s*Episode\s*[\d.]+.*$/i, ""),
+        image: a?.image || "",
+        epSlug: ep.slug,
+        epNumber: epTitle.match(/Episode\s*([\d.]+)/i)?.[1] || "",
+        epTitle,
+      },
+      credit,
+    ).catch(() => {});
+  }
+  return { level: profile.level, xp: profile.xp, credit };
+}
+
+export async function deleteHistoryAction(animeSlug: string): Promise<Res> {
+  if (!okSlug(animeSlug)) return fail("Input tidak valid.");
+  const u = await requireUser();
+  await store.deleteHistory(u.profile.uid, animeSlug);
+  await changed("/history");
+  return { ok: true };
 }
 
 const MAX_AVATAR = 80_000; // ~60 KB JPEG as base64 data URL
