@@ -172,6 +172,19 @@ export async function setUserItemAction(uid: string, kind: "tag" | "banner", ite
   return { ok: true };
 }
 
+/** Owner picks the ONE tag shown next to their name (null = no tag). */
+export async function setActiveTagAction(tagId: string | null): Promise<Res> {
+  const u = await requireUser();
+  if (tagId !== null && !okItem(tagId)) return fail("Tag tidak valid.");
+  try {
+    await store.setActiveTag(u.profile.uid, tagId);
+  } catch {
+    return fail("Kamu belum memiliki tag ini.");
+  }
+  await changed("/", "layout");
+  return { ok: true };
+}
+
 /** Owner picks which of their banners is shown (null = none). DEV may set it for anyone. */
 export async function setActiveBannerAction(bannerId: string | null, uid?: string): Promise<Res> {
   const u = await requireUser();

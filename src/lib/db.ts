@@ -111,7 +111,8 @@ export type Profile = {
   level: number;
   role: Role;
   dev: boolean;
-  tags: string[]; // tag ids given to this user
+  tags: string[]; // tag ids this user owns
+  tag?: string; // the ONE tag shown next to the name (chosen by the user)
   banners: string[]; // banner ids this user owns
   banner?: string; // active banner id
   mutedUntil: number; // epoch ms, 0 = not muted
@@ -133,6 +134,10 @@ function toProfile(uid: string, h: Record<string, unknown> | null, fallback?: { 
   const role: Role = DEV_UIDS.has(uid) ? "dev" : stored === "dev" || stored === "admin" ? stored : "user";
   const banners = ids(h?.banners);
   const banner = h?.banner && banners.includes(String(h.banner)) ? String(h.banner) : undefined;
+  const tags = ids(h?.tags);
+  // shown tag: the user's choice if they still own it; "none" = explicitly hidden;
+  // otherwise default to the first tag they own
+  const tag = h?.tag === "none" ? undefined : h?.tag && tags.includes(String(h.tag)) ? String(h.tag) : tags[0];
   return {
     uid,
     name: String(h?.name || h?.gname || fallback?.name || "User"),
@@ -143,7 +148,8 @@ function toProfile(uid: string, h: Record<string, unknown> | null, fallback?: { 
     level: levelInfo(xp).level,
     role,
     dev: role === "dev",
-    tags: ids(h?.tags),
+    tags,
+    tag,
     banners,
     banner,
     mutedUntil: Number(h?.mutedUntil || 0),
@@ -238,6 +244,14 @@ export async function takeBanner(uid: string, id: string) {
   const h = await db.hgetall(`u:${uid}`);
   if (h?.banner === id) await db.hdel(`u:${uid}`, "banner");
 }
+/** Pick which owned tag is displayed (null = show no tag). */
+export async function setActiveTag(uid: string, id: string | null) {
+  if (!id) return db.hset(`u:${uid}`, { tag: "none" });
+  const p = await getProfileByUid(uid);
+  if (!p?.tags.includes(id)) throw new Error("not owned");
+  await db.hset(`u:${uid}`, { tag: id });
+}
+
 export async function setActiveBanner(uid: string, id: string | null) {
   if (!id) return db.hdel(`u:${uid}`, "banner");
   const p = await getProfileByUid(uid);
@@ -552,7 +566,7 @@ function view(c: StoredComment, p: Profile | undefined, extra: Pick<Comment, "li
     image: p?.image || c.image,
     level: p?.level || 1,
     dev: !!p?.dev,
-    tags: p?.tags || [],
+    tags: p?.tag ? [p.tag] : [], // only the one tag the author chose to show
     banner: p?.banner,
     mutedUntil: p?.mutedUntil || 0,
     blocked: !!p?.blocked,

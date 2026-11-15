@@ -17,7 +17,7 @@ import { useDialog } from "@/components/Dialog";
 type Catalog = { tags: Record<string, Tag>; banners: Record<string, Banner> };
 type Row = {
   uid: string; name: string; email: string; image?: string; role: string; level: number; xp: number;
-  watchSec: number; comments: number; tags: string[]; banners: string[]; mutedUntil: number;
+  watchSec: number; comments: number; tags: string[]; tag?: string; banners: string[]; mutedUntil: number;
   blocked: boolean; lastSeen: number; createdAt: number; protected: boolean;
 };
 type Stats = { users: number; active24h: number; comments: number; watchHours: number; muted: number; blocked: number };
@@ -108,7 +108,7 @@ function Overview({ stats, users, catalog }: { stats: Stats; users: Row[]; catal
                 <span className="muted w-4 text-sm font-bold">{i + 1}</span>
                 <Avatar src={u.image} name={u.name} size={30} />
                 <Link href={`/u/${u.uid}`} className="min-w-0 flex-1 text-sm hover:underline">
-                  <UserBadge name={u.name} level={u.level} dev={u.role === "dev"} tags={u.tags.map((t) => catalog.tags[t]).filter(Boolean)} />
+                  <UserBadge name={u.name} level={u.level} dev={u.role === "dev"} tags={u.tag && catalog.tags[u.tag] ? [catalog.tags[u.tag]] : []} />
                 </Link>
                 <span className="muted text-xs tabular-nums">{u.xp} XP</span>
               </li>
@@ -169,7 +169,7 @@ function UsersTab({ users, catalog, selfUid }: { users: Row[]; catalog: Catalog;
               <Avatar src={u.image} name={u.name} size={38} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                  <UserBadge name={u.name} level={u.level} dev={u.role === "dev"} tags={u.tags.map((t) => catalog.tags[t]).filter(Boolean)} />
+                  <UserBadge name={u.name} level={u.level} dev={u.role === "dev"} tags={u.tag && catalog.tags[u.tag] ? [catalog.tags[u.tag]] : []} />
                   {u.role === "admin" && <span className="rounded bg-violet-500 px-1.5 text-[10px] font-bold text-white">ADMIN</span>}
                   {u.blocked && <span className="rounded bg-red-500 px-1.5 text-[10px] font-bold text-white">DIBLOKIR</span>}
                   {u.mutedUntil > Date.now() && <span className="rounded bg-amber-500 px-1.5 text-[10px] font-bold text-white">MUTE {untilText(u.mutedUntil)}</span>}

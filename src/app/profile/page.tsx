@@ -5,6 +5,7 @@ import { LayoutDashboard, User as UserIcon } from "lucide-react";
 import { getCatalog, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
 import { can } from "@/lib/perms";
 import BannerPicker from "./BannerPicker";
+import TagPicker from "./TagPicker";
 import { getMe } from "@/lib/me";
 import ProfileEditor from "./ProfileEditor";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -39,6 +40,13 @@ export default async function ProfilePage() {
     <div className="mx-auto max-w-xl space-y-4">
       <ProfileEditor name={me.name} image={me.image} level={me.level} dev={me.dev} />
       <Link href={`/u/${me.uid}`} className={row}><UserIcon size={18} className="text-brand-500" /> Lihat profil publik saya</Link>
+      <TagPicker
+        owned={me.tags.map((t) => catalog.tags[t]).filter((t) => t && !t.system)}
+        active={me.tag}
+        name={me.name}
+        level={me.level}
+        dev={me.dev}
+      />
       <BannerPicker owned={me.banners.map((b) => catalog.banners[b]).filter(Boolean)} active={me.banner} />
       {can(me.role, "dashboard") && (
         <Link href="/dashboard" className={row}><LayoutDashboard size={18} className="text-brand-500" /> Dashboard</Link>

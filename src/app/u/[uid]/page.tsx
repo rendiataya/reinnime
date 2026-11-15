@@ -23,7 +23,7 @@ export default async function PublicProfile({ params }: P) {
   if (!p) notFound();
 
   const banner = p.banner ? catalog.banners[p.banner] : undefined;
-  const tags = p.tags.map((t) => catalog.tags[t]).filter(Boolean);
+  const tags = p.tag && catalog.tags[p.tag] ? [catalog.tags[p.tag]] : [];
   const lv = levelInfo(p.xp);
   const isMe = me?.uid === p.uid;
   const canMod = can(me?.role, "moderate");

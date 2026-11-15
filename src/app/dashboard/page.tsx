@@ -22,7 +22,7 @@ export default async function DashboardPage() {
       catalog={catalog}
       users={users.map((u) => ({
         uid: u.uid, name: u.name, email: u.email, image: u.image, role: u.role, level: u.level,
-        xp: u.xp, watchSec: u.watchSec, comments: u.comments, tags: u.tags, banners: u.banners,
+        xp: u.xp, watchSec: u.watchSec, comments: u.comments, tags: u.tags, tag: u.tag, banners: u.banners,
         mutedUntil: u.mutedUntil, blocked: u.blocked, lastSeen: u.lastSeen, createdAt: u.createdAt,
         protected: isProtected(u.uid) || u.dev,
       }))}
