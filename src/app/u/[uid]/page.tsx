@@ -1,0 +1,90 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Ban, CalendarDays, Clock, MessageSquare, Pencil } from "lucide-react";
+import { getCatalog, getProfileByUid, isProtected, levelInfo } from "@/lib/db";
+import { getMe } from "@/lib/me";
+import { can, untilText } from "@/lib/perms";
+import UserBadge, { Avatar } from "@/components/UserBadge";
+import { BannerLayer } from "@/components/TagChip";
+import UserAdmin from "@/components/UserAdmin";
+
+type P = { params: Promise<{ uid: string }> };
+
+export async function generateMetadata({ params }: P) {
+  const { uid } = await params;
+  const p = /^[0-9a-f]{16}$/.test(uid) ? await getProfileByUid(uid).catch(() => null) : null;
+  return { title: p ? `Profil ${p.name}` : "Profil" };
+}
+
+export default async function PublicProfile({ params }: P) {
+  const { uid } = await params;
+  if (!/^[0-9a-f]{16}$/.test(uid)) notFound();
+  const [p, me, catalog] = await Promise.all([getProfileByUid(uid), getMe(), getCatalog()]);
+  if (!p) notFound();
+
+  const banner = p.banner ? catalog.banners[p.banner] : undefined;
+  const tags = p.tags.map((t) => catalog.tags[t]).filter(Boolean);
+  const lv = levelInfo(p.xp);
+  const isMe = me?.uid === p.uid;
+  const canMod = can(me?.role, "moderate");
+  const hours = Math.floor(p.watchSec / 3600);
+  const mins = Math.floor((p.watchSec % 3600) / 60);
+  const stat = "surface-2 rounded-xl p-3 text-center";
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-4">
+      <section className="surface bordered overflow-hidden rounded-3xl border">
+        <div className="relative h-32 sm:h-44">
+          {banner ? <BannerLayer banner={banner} /> : <div className="absolute inset-0 bg-gradient-to-br from-brand-500/40 to-brand-500/5" />}
+        </div>
+        <div className="relative px-5 pb-5">
+          <div className="-mt-12 flex items-end justify-between gap-3">
+            <div className="rounded-full border-4 border-[var(--surface)]">
+              <Avatar src={p.image} name={p.name} size={92} />
+            </div>
+            {isMe && (
+              <Link href="/profile" className="surface-2 mb-1 flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold hover:text-brand-500">
+                <Pencil size={13} /> Edit profil
+              </Link>
+            )}
+          </div>
+          <h1 className="mt-3 text-xl">
+            <UserBadge name={p.name} level={p.level} dev={p.dev} tags={tags} />
+          </h1>
+          <p className="muted mt-1 flex items-center gap-1.5 text-xs">
+            <CalendarDays size={13} />
+            {p.createdAt ? `Bergabung ${new Date(p.createdAt).toLocaleDateString("id-ID", { month: "long", year: "numeric" })}` : "Anggota ReinNime"}
+            {p.role === "admin" && <span className="rounded bg-violet-500 px-1.5 text-[10px] font-bold text-white">ADMIN</span>}
+          </p>
+          {(p.blocked || p.mutedUntil > Date.now()) && (canMod || isMe) && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-red-500">
+              <Ban size={13} /> {p.blocked ? "Akun diblokir" : `Di-mute · ${untilText(p.mutedUntil)} lagi`}
+            </p>
+          )}
+
+          <div className="mt-4">
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="font-bold">Level {lv.level}</span>
+              <span className="muted">{p.xp} / {lv.next} XP</span>
+            </div>
+            <div className="surface-2 mt-1.5 h-2 overflow-hidden rounded-full">
+              <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.round(lv.progress * 100)}%` }} />
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold"><Clock size={16} />{hours}j {mins}m</p><p className="muted text-[11px]">Waktu nonton</p></div>
+            <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold"><MessageSquare size={16} />{p.comments}</p><p className="muted text-[11px]">Komentar</p></div>
+          </div>
+        </div>
+      </section>
+
+      {canMod && me && (
+        <UserAdmin
+          user={{ uid: p.uid, name: p.name, role: p.role, tags: p.tags, banners: p.banners, mutedUntil: p.mutedUntil, blocked: p.blocked, protected: isProtected(p.uid) }}
+          catalog={catalog}
+          selfUid={me.uid}
+        />
+      )}
+    </div>
+  );
+}

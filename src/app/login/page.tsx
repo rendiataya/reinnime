@@ -4,9 +4,9 @@ import { auth, signIn } from "@/auth";
 
 export const metadata = { title: "Masuk" };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string }> }) {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string; error?: string }> }) {
   const session = await auth();
-  const { callbackUrl } = await searchParams;
+  const { callbackUrl, error } = await searchParams;
   const to = callbackUrl?.startsWith("/") ? callbackUrl : "/";
   if (session?.user) redirect(to);
   return (
@@ -17,6 +17,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </span>
         <h1 className="mt-5 text-2xl font-extrabold">Masuk ke ReinNime</h1>
         <p className="muted mt-2 text-sm">Simpan watchlist, beri like, dan ikut berkomentar.</p>
+        {error && (
+          <p className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm text-red-500">
+            {error === "blocked" ? "Akun ini diblokir oleh developer ReinNime." : "Gagal masuk. Coba lagi."}
+          </p>
+        )}
         <form
           action={async () => {
             "use server";

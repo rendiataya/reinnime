@@ -6,6 +6,8 @@ import Sidebar from "@/components/Sidebar";
 import BottomNav from "@/components/BottomNav";
 import Topbar from "@/components/Topbar";
 import { accentBootScript } from "@/components/accent";
+import { getMe } from "@/lib/me";
+import { can } from "@/lib/perms";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
@@ -22,7 +24,8 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const me = await getMe();
   return (
     <html lang="id" suppressHydrationWarning className={inter.variable}>
       <head>
@@ -30,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="font-sans antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <Sidebar />
+          <Sidebar showDashboard={!!me && !me.blocked && can(me.role, "dashboard")} />
           <div className="md:pl-60">
             <Topbar />
             <main className="mx-auto max-w-7xl px-4 pb-24 pt-4 md:px-6 md:pb-10">{children}</main>

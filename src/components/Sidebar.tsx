@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Play } from "lucide-react";
+import { LayoutDashboard, Play } from "lucide-react";
 import { NAV, isActive } from "./nav";
 import ThemeToggle from "./ThemeToggle";
 
-export default function Sidebar() {
+export default function Sidebar({ showDashboard }: { showDashboard?: boolean }) {
   const path = usePathname();
+  const items = showDashboard ? [...NAV, { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, mobile: false }] : NAV;
   return (
     <aside className="surface bordered fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r md:flex">
       <Link href="/" className="flex h-16 items-center gap-2 px-5 text-lg font-extrabold tracking-tight">
@@ -16,7 +17,7 @@ export default function Sidebar() {
         Rein<span className="text-brand-500">Nime</span>
       </Link>
       <nav className="flex-1 space-y-1 px-3 py-2">
-        {NAV.map(({ href, label, icon: Icon }) => {
+        {items.map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);
           return (
             <Link

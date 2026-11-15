@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { Redis } from "@upstash/redis";
+import { can } from "@/lib/perms";
 
 /**
  * Tiny storage layer. Uses Upstash Redis when env vars are set (production on Vercel),
@@ -32,8 +33,8 @@ function memory(): Store {
   const hash = (k: string) => (m.get(k) as Map<string, string>) ?? (m.set(k, new Map()), m.get(k) as Map<string, string>);
   const list = (k: string) => (m.get(k) as string[]) ?? (m.set(k, []), m.get(k) as string[]);
   return {
-    async sadd(k, v) { set(k).add(v); },
-    async srem(k, v) { set(k).delete(v); },
+    async sadd(k, v) { const s = set(k); if (s.has(v)) return 0; s.add(v); return 1; },
+    async srem(k, v) { return set(k).delete(v) ? 1 : 0; },
     async sismember(k, v) { return set(k).has(v); },
     async scard(k) { return set(k).size; },
     async smembers(k) { return [...set(k)]; },
@@ -83,6 +84,8 @@ export function levelInfo(xp: number) {
   return { level, xp, cur, next, progress: (xp - cur) / (next - cur) };
 }
 
+export type Role = "dev" | "admin" | "user";
+
 export type Profile = {
   uid: string;
   name: string;
@@ -91,22 +94,181 @@ export type Profile = {
   comments: number;
   xp: number;
   level: number;
+  role: Role;
   dev: boolean;
+  tags: string[]; // tag ids given to this user
+  banners: string[]; // banner ids this user owns
+  banner?: string; // active banner id
+  mutedUntil: number; // epoch ms, 0 = not muted
+  blocked: boolean;
+  createdAt: number;
+  lastSeen: number;
+};
+
+const ids = (v: unknown): string[] => {
+  const x = typeof v === "string" ? (() => { try { return JSON.parse(v); } catch { return []; } })() : v;
+  return Array.isArray(x) ? x.map(String) : [];
 };
 
 function toProfile(uid: string, h: Record<string, unknown> | null, fallback?: { name?: string | null; image?: string | null }): Profile {
   const watchSec = Number(h?.watchSec || 0);
   const comments = Number(h?.comments || 0);
   const xp = Math.floor(watchSec / SECONDS_PER_XP) + comments * XP_PER_COMMENT;
+  const stored = String(h?.role || "");
+  const role: Role = DEV_UIDS.has(uid) ? "dev" : stored === "dev" || stored === "admin" ? stored : "user";
+  const banners = ids(h?.banners);
+  const banner = h?.banner && banners.includes(String(h.banner)) ? String(h.banner) : undefined;
   return {
     uid,
-    name: String(h?.name || fallback?.name || "User"),
-    image: (h?.image as string) || fallback?.image || undefined,
+    name: String(h?.name || h?.gname || fallback?.name || "User"),
+    image: (h?.image as string) || (h?.gimage as string) || fallback?.image || undefined,
     watchSec,
     comments,
     xp,
     level: levelInfo(xp).level,
-    dev: DEV_UIDS.has(uid),
+    role,
+    dev: role === "dev",
+    tags: ids(h?.tags),
+    banners,
+    banner,
+    mutedUntil: Number(h?.mutedUntil || 0),
+    blocked: h?.blocked === true || h?.blocked === "1" || h?.blocked === 1,
+    createdAt: Number(h?.createdAt || 0),
+    lastSeen: Number(h?.lastSeen || 0),
+  };
+}
+
+export const isMuted = (p: Pick<Profile, "mutedUntil">) => p.mutedUntil > Date.now();
+export const isProtected = (uid: string) => DEV_UIDS.has(uid);
+
+/**
+ * Registers the account in the `users` set and records its Google name/avatar and last
+ * visit. Throttled to one write per 5 minutes per user.
+ */
+export async function touchUser(email: string, google: { name?: string | null; image?: string | null }, h: Record<string, unknown> | null) {
+  const uid = uidOf(email);
+  const now = Date.now();
+  if (h && now - Number(h.lastSeen || 0) < 5 * 60_000) return;
+  const patch: Record<string, string | number> = { email, lastSeen: now };
+  if (google.name) patch.gname = google.name;
+  if (google.image) patch.gimage = google.image;
+  if (!h?.createdAt) patch.createdAt = now;
+  await Promise.all([db.hset(`u:${uid}`, patch), db.sadd("users", uid)]);
+}
+
+/** Current user's profile (one read) + register/refresh them in the user list. */
+export async function loadMe(email: string, google: { name?: string | null; image?: string | null }) {
+  const uid = uidOf(email);
+  const h = await db.hgetall(`u:${uid}`);
+  await touchUser(email, google, h).catch(() => {});
+  return toProfile(uid, h, google);
+}
+
+/** Full user rows for the dashboard (includes email — never send this to normal users). */
+export async function listUsers() {
+  const uids = await db.smembers("users");
+  const rows = await Promise.all(uids.map((u) => db.hgetall(`u:${u}`)));
+  return uids
+    .map((u, i) => ({ ...toProfile(u, rows[i]), email: String(rows[i]?.email || "") }))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+}
+
+export async function getProfileByUid(uid: string) {
+  const h = await db.hgetall(`u:${uid}`);
+  return h ? toProfile(uid, h) : null;
+}
+
+/* ---------- moderation ---------- */
+export async function setMute(uid: string, minutes: number) {
+  if (minutes <= 0) await db.hdel(`u:${uid}`, "mutedUntil");
+  else await db.hset(`u:${uid}`, { mutedUntil: Date.now() + minutes * 60_000 });
+}
+export async function setBlocked(uid: string, blocked: boolean) {
+  if (blocked) await db.hset(`u:${uid}`, { blocked: "1" });
+  else await db.hdel(`u:${uid}`, "blocked");
+}
+export async function setRole(uid: string, role: Role) {
+  if (role === "user") await db.hdel(`u:${uid}`, "role");
+  else await db.hset(`u:${uid}`, { role });
+}
+export async function isBlockedEmail(email: string) {
+  const h = await db.hgetall(`u:${uidOf(email)}`);
+  return !!h && toProfile(uidOf(email), h).blocked;
+}
+
+/* ---------- user items (tags & banners) ---------- */
+async function editList(uid: string, field: "tags" | "banners", fn: (l: string[]) => string[]) {
+  const h = await db.hgetall(`u:${uid}`);
+  const next = [...new Set(fn(ids(h?.[field])))];
+  await db.hset(`u:${uid}`, { [field]: JSON.stringify(next) });
+  return next;
+}
+export const giveTag = (uid: string, tagId: string) => editList(uid, "tags", (l) => [...l, tagId]);
+export const takeTag = (uid: string, tagId: string) => editList(uid, "tags", (l) => l.filter((x) => x !== tagId));
+export const giveBanner = (uid: string, id: string) => editList(uid, "banners", (l) => [...l, id]);
+export async function takeBanner(uid: string, id: string) {
+  await editList(uid, "banners", (l) => l.filter((x) => x !== id));
+  const h = await db.hgetall(`u:${uid}`);
+  if (h?.banner === id) await db.hdel(`u:${uid}`, "banner");
+}
+export async function setActiveBanner(uid: string, id: string | null) {
+  if (!id) return db.hdel(`u:${uid}`, "banner");
+  const p = await getProfileByUid(uid);
+  if (!p?.banners.includes(id)) throw new Error("not owned");
+  await db.hset(`u:${uid}`, { banner: id });
+}
+
+/* ---------- catalog: custom tags & banners (created in the dashboard) ---------- */
+export type TagStyle = "solid" | "gradient" | "outline" | "glow" | "shine";
+export type Tag = {
+  id: string;
+  label: string;
+  color: string; // text color
+  bg: string;
+  bg2?: string; // second color for gradient/shine
+  style: TagStyle;
+  icon?: string; // key from TAG_ICONS
+};
+export type Banner = {
+  id: string;
+  name: string;
+  kind: "gradient" | "image";
+  colors: string[]; // 2–3 colors for gradient
+  angle: number;
+  image?: string; // data URL for image banners
+  dim: number; // 0–0.8 dark overlay so text stays readable
+};
+
+export async function getCatalog() {
+  const [t, b] = await Promise.all([db.hgetall("tags"), db.hgetall("banners")]);
+  const tags: Record<string, Tag> = {};
+  const banners: Record<string, Banner> = {};
+  for (const [k, v] of Object.entries(t || {})) tags[k] = parse<Tag>(v);
+  for (const [k, v] of Object.entries(b || {})) banners[k] = parse<Banner>(v);
+  return { tags, banners };
+}
+export async function saveTag(t: Tag) { await db.hset("tags", { [t.id]: JSON.stringify(t) }); }
+export async function deleteTag(id: string) {
+  await db.hdel("tags", id);
+  for (const u of await listUsers()) if (u.tags.includes(id)) await takeTag(u.uid, id);
+}
+export async function saveBanner(b: Banner) { await db.hset("banners", { [b.id]: JSON.stringify(b) }); }
+export async function deleteBanner(id: string) {
+  await db.hdel("banners", id);
+  for (const u of await listUsers()) if (u.banners.includes(id)) await takeBanner(u.uid, id);
+}
+
+/** Totals for the dashboard overview. */
+export async function siteStats() {
+  const users = await listUsers();
+  const now = Date.now();
+  return {
+    users: users.length,
+    active24h: users.filter((u) => now - u.lastSeen < 86_400_000).length,
+    comments: users.reduce((n, u) => n + u.comments, 0),
+    watchHours: Math.round(users.reduce((n, u) => n + u.watchSec, 0) / 360) / 10,
+    muted: users.filter(isMuted).length,
+    blocked: users.filter((u) => u.blocked).length,
   };
 }
 
@@ -220,6 +382,7 @@ export async function saveAnimeMeta(m: AnimeMeta) {
 }
 
 /* ---------- comments (with replies + likes) ---------- */
+export type GiftSpec = { kind: "banner" | "tag"; itemId: string; total: number };
 type StoredComment = {
   id: string;
   uid?: string;
@@ -230,6 +393,7 @@ type StoredComment = {
   image?: string;
   text: string;
   at: number;
+  gift?: GiftSpec;
 };
 export type Comment = {
   id: string;
@@ -242,18 +406,44 @@ export type Comment = {
   at: number;
   level: number;
   dev: boolean;
+  tags: string[];
+  banner?: string;
+  mutedUntil: number;
+  blocked: boolean;
   likes: number;
   liked: boolean;
+  gift?: GiftSpec & { remaining: number; claimed: boolean };
   replies: Comment[];
 };
 
 const MAX_COMMENTS = 500;
 const ownerOf = (c: StoredComment) => c.uid || (c.user ? uidOf(c.user) : "anon");
 
+function view(c: StoredComment, p: Profile | undefined, extra: Pick<Comment, "likes" | "liked" | "gift">): Comment {
+  return {
+    id: c.id,
+    uid: ownerOf(c),
+    parentId: c.parentId,
+    replyTo: c.replyTo,
+    text: c.text,
+    at: c.at,
+    name: p?.name && p.name !== "User" ? p.name : c.name,
+    image: p?.image || c.image,
+    level: p?.level || 1,
+    dev: !!p?.dev,
+    tags: p?.tags || [],
+    banner: p?.banner,
+    mutedUntil: p?.mutedUntil || 0,
+    blocked: !!p?.blocked,
+    replies: [],
+    ...extra,
+  };
+}
+
 /**
  * Top-level comments (newest first), each with its replies (oldest first). Author name,
- * avatar, level and DEV flag are looked up live; like counts come from one hash and the
- * viewer's own likes from one set, so this is a handful of Redis calls regardless of size.
+ * avatar, level, tags, banner and moderation state are looked up live; like counts come
+ * from one hash and the viewer's own likes from one set.
  */
 export async function getComments(target: string, viewerUid?: string): Promise<Comment[]> {
   const [rawList, counts, mine] = await Promise.all([
@@ -262,28 +452,29 @@ export async function getComments(target: string, viewerUid?: string): Promise<C
     viewerUid ? db.smembers(`cmu:${target}:${viewerUid}`) : Promise.resolve([] as string[]),
   ]);
   const raw = rawList.map((v) => parse<StoredComment>(v));
-  const profiles = await getProfiles(raw.map(ownerOf));
+  const gifted = raw.filter((c) => c.gift);
+  const [profiles, giftState] = await Promise.all([
+    getProfiles(raw.map(ownerOf)),
+    Promise.all(
+      gifted.map(async (c) => {
+        const [h, claimed] = await Promise.all([
+          db.hgetall(`gift:${c.id}`),
+          viewerUid ? db.sismember(`giftc:${c.id}`, viewerUid) : Promise.resolve(false),
+        ]);
+        return [c.id, { remaining: Math.max(0, Number(h?.remaining ?? 0)), claimed: !!claimed }] as const;
+      }),
+    ),
+  ]);
+  const gifts = new Map(giftState);
   const liked = new Set(mine);
 
-  const all = raw.map((c): Comment => {
-    const uid = ownerOf(c);
-    const p = profiles[uid];
-    return {
-      id: c.id,
-      uid,
-      parentId: c.parentId,
-      replyTo: c.replyTo,
-      text: c.text,
-      at: c.at,
-      name: p?.name && p.name !== "User" ? p.name : c.name,
-      image: p?.image || c.image,
-      level: p?.level || 1,
-      dev: !!p?.dev,
+  const all = raw.map((c) =>
+    view(c, profiles[ownerOf(c)], {
       likes: Math.max(0, Number(counts?.[c.id] || 0)),
       liked: liked.has(c.id),
-      replies: [],
-    };
-  });
+      gift: c.gift ? { ...c.gift, ...(gifts.get(c.id) || { remaining: 0, claimed: false }) } : undefined,
+    }),
+  );
   const byId = new Map(all.map((c) => [c.id, c]));
   const top: Comment[] = [];
   for (const c of all) {
@@ -301,6 +492,7 @@ export async function addComment(
   text: string,
   fallback: { name?: string | null; image?: string | null },
   parentId?: string,
+  gift?: GiftSpec,
 ) {
   const uid = uidOf(email);
   let parent: StoredComment | undefined;
@@ -323,14 +515,45 @@ export async function addComment(
     image: fallback.image || undefined,
     text,
     at: Date.now(),
+    gift,
   };
+  if (gift) await db.hset(`gift:${stored.id}`, { remaining: gift.total, target });
   await db.lpush(`cm:${target}`, JSON.stringify(stored));
   await db.hincrby(`u:${uid}`, "comments", 1);
   const p = await getProfile(email, fallback);
-  return {
-    id: stored.id, uid, parentId: stored.parentId, replyTo: stored.replyTo, text, at: stored.at,
-    name: p.name, image: p.image, level: p.level, dev: p.dev, likes: 0, liked: false, replies: [],
-  } satisfies Comment;
+  return view(stored, p, {
+    likes: 0,
+    liked: false,
+    gift: gift ? { ...gift, remaining: gift.total, claimed: false } : undefined,
+  });
+}
+
+/**
+ * Claim a gift attached to a comment. One claim per account (enforced with SADD's return
+ * value), and the remaining count is decremented atomically; over-claims are rolled back.
+ */
+export async function claimGift(target: string, commentId: string, email: string) {
+  const uid = uidOf(email);
+  const raw = (await db.lrange(`cm:${target}`, 0, MAX_COMMENTS - 1)).map((v) => parse<StoredComment>(v));
+  const c = raw.find((x) => x.id === commentId);
+  if (!c?.gift) return { ok: false as const, error: "Hadiah tidak ditemukan." };
+  if (ownerOf(c) === uid) return { ok: false as const, error: "Kamu tidak bisa klaim hadiahmu sendiri." };
+  const p = await getProfile(email);
+  if (c.gift.kind === "banner" && p.banners.includes(c.gift.itemId))
+    return { ok: false as const, error: "Kamu sudah punya banner ini." };
+  if (c.gift.kind === "tag" && p.tags.includes(c.gift.itemId))
+    return { ok: false as const, error: "Kamu sudah punya tag ini." };
+
+  const added = Number(await db.sadd(`giftc:${commentId}`, uid));
+  if (!added) return { ok: false as const, error: "Kamu sudah klaim hadiah ini." };
+  const left = await db.hincrby(`gift:${commentId}`, "remaining", -1);
+  if (left < 0) {
+    await Promise.all([db.hincrby(`gift:${commentId}`, "remaining", 1), db.srem(`giftc:${commentId}`, uid)]);
+    return { ok: false as const, error: "Hadiah sudah habis." };
+  }
+  if (c.gift.kind === "banner") await giveBanner(uid, c.gift.itemId);
+  else await giveTag(uid, c.gift.itemId);
+  return { ok: true as const, remaining: left };
 }
 
 export async function toggleCommentLike(target: string, commentId: string, email: string) {
@@ -352,7 +575,8 @@ export async function deleteComment(target: string, id: string, email: string) {
   const rawList = await db.lrange(`cm:${target}`, 0, MAX_COMMENTS - 1);
   const items = rawList.map((v) => ({ v, c: parse<StoredComment>(v) }));
   const hit = items.find((x) => x.c.id === id);
-  if (!hit || (ownerOf(hit.c) !== uid && !DEV_UIDS.has(uid))) return false;
+  if (!hit) return false;
+  if (ownerOf(hit.c) !== uid && !can((await getProfile(email)).role, "moderate")) return false;
   const doomed = [hit, ...items.filter((x) => x.c.parentId === id)];
   for (const x of doomed) {
     await db.lrem(`cm:${target}`, 1, typeof x.v === "string" ? x.v : JSON.stringify(x.v));

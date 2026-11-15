@@ -4,7 +4,7 @@ import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
 import { episodeThumbs, getAnime, getEpisode, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
-import { getComments, getLikes, inWatchlist } from "@/lib/db";
+import { getCatalog, getComments, getLikes, inWatchlist } from "@/lib/db";
 import { LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
 import Comments from "@/components/Comments";
 import Synopsis from "@/components/Synopsis";
@@ -52,11 +52,12 @@ export default async function AnimePage({ params, searchParams }: P) {
   const newestKey = ranges.find((r) => r.eps.includes(a.episodes[0]))?.key;
   const active = ranges.find((r) => r.key === eps) || ranges.find((r) => r.key === newestKey) || { key: "", eps: [], label: "" };
   const shown = [...active.eps].sort((x, y) => (Number(y.number) || 0) - (Number(x.number) || 0));
-  const [likes, comments, saved, thumbs] = await Promise.all([
+  const [likes, comments, saved, thumbs, catalog] = await Promise.all([
     getLikes(target, email),
     getComments(target, me?.uid),
     email ? inWatchlist(email, slug) : false,
     episodeThumbs(shown.map((e) => e.slug)).catch(() => ({}) as Record<string, string>),
+    getCatalog(),
   ]);
   const first = a.episodes[a.episodes.length - 1];
 
@@ -151,7 +152,7 @@ export default async function AnimePage({ params, searchParams }: P) {
         )}
       </div>
 
-      <Comments target={target} initial={comments} me={publicMe(me)} />
+      <Comments target={target} initial={comments} me={publicMe(me)} catalog={catalog} />
     </div>
   );
 }

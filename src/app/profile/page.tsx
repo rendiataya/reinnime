@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { LogOut, Bookmark, Package, ListVideo, Settings } from "lucide-react";
 import { auth, signOut } from "@/auth";
-import { getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
+import { LayoutDashboard, User as UserIcon } from "lucide-react";
+import { getCatalog, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
+import { can } from "@/lib/perms";
+import BannerPicker from "./BannerPicker";
 import { getMe } from "@/lib/me";
 import ProfileEditor from "./ProfileEditor";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -26,7 +29,7 @@ export default async function ProfilePage() {
       </div>
     );
   }
-  const [wl, me] = await Promise.all([getWatchlist(u.email), getMe()]);
+  const [wl, me, catalog] = await Promise.all([getWatchlist(u.email), getMe(), getCatalog()]);
   if (!me) return null;
   const lv = levelInfo(me.xp);
   const hours = Math.floor(me.watchSec / 3600);
@@ -35,6 +38,11 @@ export default async function ProfilePage() {
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <ProfileEditor name={me.name} image={me.image} level={me.level} dev={me.dev} />
+      <Link href={`/u/${me.uid}`} className={row}><UserIcon size={18} className="text-brand-500" /> Lihat profil publik saya</Link>
+      <BannerPicker owned={me.banners.map((b) => catalog.banners[b]).filter(Boolean)} active={me.banner} />
+      {can(me.role, "dashboard") && (
+        <Link href="/dashboard" className={row}><LayoutDashboard size={18} className="text-brand-500" /> Dashboard</Link>
+      )}
 
       <div className="surface bordered rounded-2xl border p-5">
         <div className="flex items-baseline justify-between">

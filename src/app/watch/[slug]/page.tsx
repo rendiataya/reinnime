@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft, ChevronRight, Heart, List } from "lucide-react";
 import { getEpisode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
-import { getComments, getLikes } from "@/lib/db";
+import { getCatalog, getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
 import Downloads from "@/components/Downloads";
 import Comments from "@/components/Comments";
@@ -74,6 +74,6 @@ async function Like({ target, animeSlug }: { target: string; animeSlug?: string 
 
 async function CommentsSection({ target }: { target: string }) {
   const me = await getMe();
-  const comments = await getComments(target, me?.uid);
-  return <Comments target={target} initial={comments} me={publicMe(me)} />;
+  const [comments, catalog] = await Promise.all([getComments(target, me?.uid), getCatalog()]);
+  return <Comments target={target} initial={comments} me={publicMe(me)} catalog={catalog} />;
 }

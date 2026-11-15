@@ -55,6 +55,7 @@ body {
   transform: translateX(-120%); animation: dev-shine 3.2s ease-in-out infinite;
 }
 @keyframes dev-flow { to { background-position: 200% 0; } }
+.tag-flow { animation: dev-flow 4s linear infinite; }
 @keyframes dev-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
 @media (prefers-reduced-motion: reduce) { .dev-tag, .dev-tag::after { animation: none; } }
 
