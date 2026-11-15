@@ -91,7 +91,58 @@ async function toAnnImage(file: File): Promise<string> {
   throw new Error("Gambar terlalu besar.");
 }
 
-export function AnnouncementsTab({ items }: { items: Announcement[] }) {
+/** Optional gift attached to an announcement (tag or banner, limited or unlimited). */
+function AnnGiftField({ value, onChange, catalog }: { value?: Announcement["gift"]; onChange: (g: Announcement["gift"]) => void; catalog: Catalog }) {
+  const on = !!value;
+  const kind = value?.kind || "banner";
+  const tags = Object.values(catalog.tags).filter((t) => !t.system);
+  const banners = Object.values(catalog.banners);
+  const set = (p: Partial<NonNullable<Announcement["gift"]>>) =>
+    onChange({ kind, itemId: "", total: 0, rev: 0, ...(value || {}), ...p });
+  return (
+    <div className="surface-2 space-y-3 rounded-xl p-3">
+      <Toggle on={on} onChange={(v) => onChange(v ? { kind: "banner", itemId: "", total: 0, rev: 0 } : undefined)} text="🎁 Lampirkan hadiah (bisa diklaim pengunjung)" />
+      {on && (
+        <>
+          <div className="flex gap-1.5">
+            {(["banner", "tag"] as const).map((k) => (
+              <button type="button" key={k} onClick={() => set({ kind: k, itemId: "" })}
+                className={`flex-1 rounded-lg py-1.5 text-xs font-semibold ${kind === k ? "bg-brand-500 text-white" : "surface"}`}>
+                {k === "banner" ? "Banner" : "Tag"}
+              </button>
+            ))}
+          </div>
+          <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
+            {kind === "tag" && tags.map((t) => (
+              <button type="button" key={t.id} onClick={() => set({ itemId: t.id })}
+                className={`rounded-lg p-1.5 ${value?.itemId === t.id ? "ring-2 ring-brand-500" : "surface"}`}><TagChip tag={t} /></button>
+            ))}
+            {kind === "banner" && banners.map((b) => (
+              <button type="button" key={b.id} onClick={() => set({ itemId: b.id })}
+                className={`flex items-center gap-1.5 rounded-lg p-1.5 pr-2 text-xs ${value?.itemId === b.id ? "ring-2 ring-brand-500" : "surface"}`}>
+                <span className="h-5 w-12 rounded" style={bannerStyle(b)} /> {b.name}
+              </button>
+            ))}
+            {(kind === "tag" ? tags : banners).length === 0 && <span className="muted text-xs">Belum ada {kind}. Buat dulu di tab {kind === "tag" ? "Tag" : "Banner"}.</span>}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold">Jumlah:</span>
+            <button type="button" onClick={() => set({ total: 0 })} className={`rounded-lg px-3 py-1.5 font-semibold ${value?.total === 0 ? "bg-brand-500 text-white" : "surface"}`}>Tak terbatas</button>
+            <input
+              type="number" min={1} max={100000} placeholder="mis. 100"
+              value={value?.total ? value.total : ""}
+              onChange={(e) => set({ total: Math.max(0, Math.min(100000, Number(e.target.value) || 0)) })}
+              className="surface h-8 w-28 rounded-lg px-2 outline-none focus:ring-2 focus:ring-brand-500"
+            />
+          </div>
+          <p className="muted text-[11px]">1 akun hanya bisa klaim 1×. Mengganti item atau jumlah akan mereset stok & daftar klaim.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function AnnouncementsTab({ items, catalog }: { items: Announcement[]; catalog: Catalog }) {
   const router = useRouter();
   const dialog = useDialog();
   const [a, setA] = useState<Announcement>(blankAnn());
@@ -159,6 +210,7 @@ export function AnnouncementsTab({ items }: { items: Announcement[] }) {
               ))}
             </div>
           </div>
+          <AnnGiftField value={a.gift} onChange={(gift) => set({ gift })} catalog={catalog} />
           <TimeRange start={a.startAt} end={a.endAt} onChange={(s, e) => set({ startAt: s, endAt: e })} startHint="Kosongkan = langsung tampil" />
           <div className="surface-2 space-y-2.5 rounded-xl p-3">
             <Toggle on={a.enabled} onChange={(v) => set({ enabled: v })} text="Aktif" />
@@ -166,7 +218,9 @@ export function AnnouncementsTab({ items }: { items: Announcement[] }) {
           </div>
           <div>
             <span className={label}>Pratinjau</span>
-            {a.title || a.body || a.image ? <AnnouncementCard a={a} onClose={() => {}} /> : <p className="muted text-xs">Isi judul, teks, atau gambar untuk melihat pratinjau.</p>}
+            {a.title || a.body || a.image
+              ? <AnnouncementCard a={a.gift && !a.gift.itemId ? { ...a, gift: undefined } : a} onClose={() => {}} catalog={catalog} preview />
+              : <p className="muted text-xs">Isi judul, teks, atau gambar untuk melihat pratinjau.</p>}
           </div>
         </div>
         <div className="mt-4 flex gap-2">
@@ -193,7 +247,7 @@ export function AnnouncementsTab({ items }: { items: Announcement[] }) {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className={`rounded px-1.5 py-px text-[10px] font-bold text-white ${s.cls}`}>{s.text}</span>
-                      <p className="truncate text-sm font-semibold">{x.title || x.body || "(gambar)"}</p>
+                      <p className="truncate text-sm font-semibold">{x.gift && "🎁 "}{x.title || x.body || "(gambar)"}</p>
                     </div>
                     <p className="muted mt-1 flex items-center gap-1 text-[11px]"><CalendarClock size={12} /> {x.startAt ? fmt(x.startAt) : "Langsung"} → {x.endAt ? fmt(x.endAt) : "tanpa batas"}</p>
                   </div>

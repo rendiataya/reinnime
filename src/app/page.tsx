@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Clock, Flame, SortAsc, Radio, CheckCircle2, Film, Package, Sparkles } from "lucide-react";
 import { getAnime, getLatest, getTop10, GENRES, type Card } from "@/lib/scraper";
-import { getActiveAnnouncements, getRecommended, saveAnimeMeta } from "@/lib/db";
+import { annGiftState, getActiveAnnouncements, getCatalog, getRecommended, saveAnimeMeta } from "@/lib/db";
+import { getMe } from "@/lib/me";
 import AnnouncementBar from "@/components/AnnouncementBar";
 import { withLikes } from "@/lib/withLikes";
 import AnimeCard, { CardGrid } from "@/components/AnimeCard";
@@ -29,6 +30,8 @@ export default async function Home() {
     getRecommended(12).catch(() => []),
     getActiveAnnouncements().catch(() => []),
   ]);
+  const [me, catalog] = await Promise.all([getMe(), announcements.some((a) => a.gift) ? getCatalog() : null]);
+  const annGifts = announcements.some((a) => a.gift) ? await annGiftState(announcements, me?.uid).catch(() => ({})) : {};
   const [top, latestItems, recCards] = await Promise.all([
     withLikes(topRaw),
     withLikes(latestRaw?.items || []),
@@ -37,7 +40,9 @@ export default async function Home() {
 
   return (
     <div className="space-y-8 md:space-y-10">
-      {announcements.length > 0 && <AnnouncementBar items={announcements} />}
+      {announcements.length > 0 && (
+        <AnnouncementBar items={announcements} gifts={annGifts} catalog={catalog || undefined} authed={!!me} />
+      )}
       {top.length > 0 && <HeroCarousel items={top} />}
 
       {top.length > 1 && (

@@ -319,6 +319,7 @@ export type Announcement = {
   enabled: boolean;
   dismissible: boolean;
   createdAt: number;
+  gift?: GiftSpec & { rev: number }; // total 0 = unlimited; rev changes when the gift is reconfigured
 };
 
 export async function listAnnouncements(): Promise<Announcement[]> {
@@ -673,22 +674,68 @@ export async function claimGift(target: string, commentId: string, email: string
   const c = raw.find((x) => x.id === commentId);
   if (!c?.gift) return { ok: false as const, error: "Hadiah tidak ditemukan." };
   if (ownerOf(c) === uid) return { ok: false as const, error: "Kamu tidak bisa klaim hadiahmu sendiri." };
+  return claimFromPool(commentId, c.gift, email);
+}
+
+/**
+ * Shared claim logic for any gift pool (comment or announcement). One claim per account
+ * (enforced with SADD's return value); limited pools decrement atomically and roll back
+ * over-claims. total = 0 means unlimited.
+ */
+async function claimFromPool(poolId: string, gift: GiftSpec, email: string) {
+  const uid = uidOf(email);
   const p = await getProfile(email);
-  if (c.gift.kind === "banner" && p.banners.includes(c.gift.itemId))
+  if (gift.kind === "banner" && p.banners.includes(gift.itemId))
     return { ok: false as const, error: "Kamu sudah punya banner ini." };
-  if (c.gift.kind === "tag" && p.tags.includes(c.gift.itemId))
+  if (gift.kind === "tag" && p.tags.includes(gift.itemId))
     return { ok: false as const, error: "Kamu sudah punya tag ini." };
 
-  const added = Number(await db.sadd(`giftc:${commentId}`, uid));
+  const added = Number(await db.sadd(`giftc:${poolId}`, uid));
   if (!added) return { ok: false as const, error: "Kamu sudah klaim hadiah ini." };
-  const left = await db.hincrby(`gift:${commentId}`, "remaining", -1);
-  if (left < 0) {
-    await Promise.all([db.hincrby(`gift:${commentId}`, "remaining", 1), db.srem(`giftc:${commentId}`, uid)]);
-    return { ok: false as const, error: "Hadiah sudah habis." };
+  let left = -1;
+  if (gift.total > 0) {
+    left = await db.hincrby(`gift:${poolId}`, "remaining", -1);
+    if (left < 0) {
+      await Promise.all([db.hincrby(`gift:${poolId}`, "remaining", 1), db.srem(`giftc:${poolId}`, uid)]);
+      return { ok: false as const, error: "Hadiah sudah habis." };
+    }
   }
-  if (c.gift.kind === "banner") await giveBanner(uid, c.gift.itemId);
-  else await giveTag(uid, c.gift.itemId);
+  if (gift.kind === "banner") await giveBanner(uid, gift.itemId);
+  else await giveTag(uid, gift.itemId);
+  await bumpVersion();
   return { ok: true as const, remaining: left };
+}
+
+/* ---------- announcement gifts ---------- */
+/** Each (re)configured gift gets a fresh pool id, so changing it resets stock and claims. */
+const annPool = (a: Announcement) => (a.gift ? `ann:${a.id}:${a.gift.rev}` : "");
+
+export async function initAnnouncementGift(a: Announcement) {
+  if (a.gift && a.gift.total > 0) await db.hset(`gift:${annPool(a)}`, { remaining: a.gift.total });
+}
+
+/** Live gift state for the viewer: remaining stock and whether they already claimed. */
+export async function annGiftState(list: Announcement[], viewerUid?: string) {
+  const out: Record<string, { remaining: number; claimed: boolean; claims: number }> = {};
+  await Promise.all(
+    list.filter((a) => a.gift).map(async (a) => {
+      const pool = annPool(a);
+      const [h, claimed, claims] = await Promise.all([
+        db.hgetall(`gift:${pool}`),
+        viewerUid ? db.sismember(`giftc:${pool}`, viewerUid) : Promise.resolve(false),
+        db.scard(`giftc:${pool}`),
+      ]);
+      out[a.id] = { remaining: a.gift!.total > 0 ? Math.max(0, Number(h?.remaining ?? 0)) : -1, claimed: !!claimed, claims };
+    }),
+  );
+  return out;
+}
+
+export async function claimAnnouncementGift(annId: string, email: string) {
+  const h = await db.hgetall("ann");
+  const a = h?.[annId] ? parse<Announcement>(h[annId]) : null;
+  if (!a?.gift || annStatus(a) !== "live") return { ok: false as const, error: "Hadiah tidak tersedia." };
+  return claimFromPool(annPool(a), a.gift, email);
 }
 
 export async function toggleCommentLike(target: string, commentId: string, email: string) {

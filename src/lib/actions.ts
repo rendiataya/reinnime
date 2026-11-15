@@ -295,7 +295,24 @@ export async function saveAnnouncementAction(input: Partial<store.Announcement>)
   const endAt = Number(input.endAt) || 0;
   if (endAt && startAt && endAt <= startAt) return fail("Waktu selesai harus setelah waktu mulai.");
   const old = input.id && okItem(input.id) ? input.id : null;
+
+  // optional gift (total 0 = unlimited)
+  let gift: store.Announcement["gift"];
+  if (input.gift) {
+    const g = input.gift;
+    const total = Math.floor(Number(g.total));
+    if (!(g.kind === "tag" || g.kind === "banner") || !okItem(g.itemId) || !(total >= 0 && total <= 100_000))
+      return fail("Hadiah tidak valid.");
+    const cat = await store.getCatalog();
+    if (g.kind === "banner" ? !cat.banners[g.itemId] : !cat.tags[g.itemId] || cat.tags[g.itemId].system)
+      return fail("Item hadiah tidak ditemukan.");
+    const prev = old ? (await store.listAnnouncements()).find((a) => a.id === old)?.gift : undefined;
+    const same = prev && prev.kind === g.kind && prev.itemId === g.itemId && prev.total === total;
+    gift = { kind: g.kind, itemId: g.itemId, total, rev: same ? prev.rev : Date.now() };
+  }
+
   const ann: store.Announcement = {
+    gift,
     id: old || `ann-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
     title, body, image,
     imageOnly: !!image && !!input.imageOnly,
@@ -307,9 +324,22 @@ export async function saveAnnouncementAction(input: Partial<store.Announcement>)
     dismissible: input.dismissible !== false,
     createdAt: Number(input.createdAt) || Date.now(),
   };
+  const prevRev = old ? (await store.listAnnouncements()).find((a) => a.id === old)?.gift?.rev : undefined;
   await store.saveAnnouncement(ann);
+  if (ann.gift && ann.gift.rev !== prevRev) await store.initAnnouncementGift(ann);
   await changed("/");
   return { ok: true, ann };
+}
+
+export async function claimAnnouncementGiftAction(annId: string) {
+  if (!okItem(annId)) return fail("Input tidak valid.");
+  const s = await auth();
+  if (!s?.user?.email) return fail("Masuk dulu untuk klaim hadiah.");
+  const p = await store.getProfile(s.user.email);
+  if (p.blocked) return fail("Akun diblokir.");
+  const r = await store.claimAnnouncementGift(annId, s.user.email);
+  if (r.ok) revalidatePath("/", "layout");
+  return r;
 }
 
 export async function deleteAnnouncementAction(id: string): Promise<Res> {

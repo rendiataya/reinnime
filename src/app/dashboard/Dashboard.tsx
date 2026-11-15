@@ -71,7 +71,7 @@ export default function Dashboard({
       {tab === "users" && <UsersTab users={users} catalog={catalog} selfUid={selfUid} />}
       {tab === "tags" && <TagsTab catalog={catalog} />}
       {tab === "banners" && <BannersTab catalog={catalog} />}
-      {tab === "announce" && <AnnouncementsTab items={announcements} />}
+      {tab === "announce" && <AnnouncementsTab items={announcements} catalog={catalog} />}
       {tab === "rewards" && <RewardsTab rules={rules} catalog={catalog} />}
     </div>
   );
