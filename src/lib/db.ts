@@ -49,8 +49,11 @@ function memory(): Store {
   };
 }
 
-const hasRedis = !!(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
-export const db: Store = hasRedis ? (Redis.fromEnv() as unknown as Store) : memory();
+// Vercel's Upstash integration names them KV_REST_API_*; a manual Upstash setup uses UPSTASH_REDIS_REST_*.
+const redisUrl = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+export const db: Store =
+  redisUrl && redisToken ? (new Redis({ url: redisUrl, token: redisToken }) as unknown as Store) : memory();
 
 const parse = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : v) as T;
 
