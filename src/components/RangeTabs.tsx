@@ -49,7 +49,7 @@ export default function RangeTabs({
           <button aria-label="Geser kiri" onClick={() => by(-1)} className={`${arrow} -left-1`}><ChevronLeft size={16} /></button>
         </>
       )}
-      <div ref={ref} onScroll={update} className="no-scrollbar flex gap-2 overflow-x-auto scroll-smooth px-1 py-0.5">
+      <div ref={ref} onScroll={update} className="no-scrollbar h-scroll flex gap-2 scroll-smooth px-1 py-0.5">
         {ranges.map((r) => {
           const on = r.key === active;
           return (

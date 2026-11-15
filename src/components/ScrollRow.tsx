@@ -10,7 +10,7 @@ export default function ScrollRow({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative">
       <button aria-label="Geser kiri" onClick={() => by(-1)} className={`${btn} -left-3`}><ChevronLeft size={18} /></button>
-      <div ref={ref} className="no-scrollbar -mx-4 flex snap-x gap-3 overflow-x-auto scroll-px-4 px-4 md:mx-0 md:px-0">
+      <div ref={ref} className="no-scrollbar h-scroll -mx-4 flex snap-x gap-3 scroll-px-4 px-4 md:mx-0 md:px-0">
         {children}
       </div>
       <button aria-label="Geser kanan" onClick={() => by(1)} className={`${btn} -right-3`}><ChevronRight size={18} /></button>

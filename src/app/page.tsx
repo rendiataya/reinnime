@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { Clock, Flame, SortAsc, Radio, CheckCircle2, Film, Package, Sparkles } from "lucide-react";
-import { getAnime, getLatest, getTop10, GENRES, type Card } from "@/lib/scraper";
+import { Suspense } from "react";
+import { ChevronRight, Clock, Flame, SortAsc, Radio, CheckCircle2, Film, Package, Sparkles } from "lucide-react";
+import { getAnime, getAnimeList, getLatest, getTop10, GENRES, type Card } from "@/lib/scraper";
 import { annGiftState, getActiveAnnouncements, getCatalog, getRecommended, saveAnimeMeta } from "@/lib/db";
 import { getMe } from "@/lib/me";
 import AnnouncementBar from "@/components/AnnouncementBar";
@@ -23,7 +24,16 @@ const EXPLORE = [
   { href: "/anime?order=latest", label: "Baru Ditambah", icon: Sparkles },
 ];
 
-export default async function Home() {
+const LIST_ORDERS = [
+  { v: "update", l: "Terbaru" },
+  { v: "popular", l: "Populer" },
+  { v: "title", l: "A-Z" },
+  { v: "latest", l: "Baru Ditambah" },
+];
+
+export default async function Home({ searchParams }: { searchParams: Promise<{ daftar?: string }> }) {
+  const { daftar } = await searchParams;
+  const listOrder = LIST_ORDERS.some((o) => o.v === daftar) ? daftar! : "update";
   const [topRaw, latestRaw, rec, announcements] = await Promise.all([
     getTop10().catch(() => [] as Card[]),
     getLatest(1).catch(() => null),
@@ -70,7 +80,7 @@ export default async function Home() {
 
       <section>
         <SectionTitle title="Genre" href="/genre" />
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:flex-wrap md:px-0">
+        <div className="no-scrollbar -mx-4 flex gap-2 h-scroll px-4 md:mx-0 md:flex-wrap md:px-0">
           {GENRES.slice(0, 18).map((g) => (
             <Link key={g.slug} href={`/genre/${g.slug}`} className="surface bordered shrink-0 rounded-full border px-4 py-1.5 text-sm hover:border-brand-500 hover:text-brand-500">
               {g.name}
@@ -105,6 +115,61 @@ export default async function Home() {
           </p>
         )}
       </section>
+
+      <section id="daftar" className="scroll-mt-20">
+        <SectionTitle title="Daftar Anime" href={`/anime?order=${listOrder}`} />
+        <div className="no-scrollbar h-scroll -mx-4 mb-4 flex gap-2 px-4 md:mx-0 md:px-0">
+          {LIST_ORDERS.map((o) => (
+            <Link
+              key={o.v}
+              href={o.v === "update" ? "/#daftar" : `/?daftar=${o.v}#daftar`}
+              scroll={false}
+              replace
+              className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium ${o.v === listOrder ? "bg-brand-500 text-white" : "surface-2 hover:text-brand-500"}`}
+            >
+              {o.l}
+            </Link>
+          ))}
+        </div>
+        <Suspense key={listOrder} fallback={<ListSkeleton />}>
+          <AnimeListSection order={listOrder} />
+        </Suspense>
+      </section>
+    </div>
+  );
+}
+
+/** Anime list on the home page (streams in, so it never delays the rest of Home). */
+async function AnimeListSection({ order }: { order: string }) {
+  const data = await getAnimeList({ order, page: 1 }).catch(() => null);
+  if (!data) return <p className="muted">Gagal memuat daftar anime.</p>;
+  const items = await withLikes(data.items);
+  return (
+    <>
+      <CardGrid items={items} />
+      {data.hasNext && (
+        <div className="mt-6 flex justify-center">
+          <Link
+            href={`/anime?order=${order}&page=2`}
+            className="surface bordered flex items-center gap-1.5 rounded-full border px-6 py-2.5 text-sm font-semibold hover:border-brand-500 hover:text-brand-500"
+          >
+            Lihat lebih banyak <ChevronRight size={16} />
+          </Link>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="grid animate-pulse grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4 sm:gap-x-3 lg:grid-cols-5 xl:grid-cols-6">
+      {Array.from({ length: 12 }).map((_, i) => (
+        <div key={i}>
+          <div className="surface-2 aspect-[3/4] rounded-xl" />
+          <div className="surface-2 mt-2 h-3 w-3/4 rounded" />
+        </div>
+      ))}
     </div>
   );
 }

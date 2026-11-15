@@ -70,6 +70,16 @@ body {
 @keyframes dev-shine { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
 @media (prefers-reduced-motion: reduce) { .dev-tag, .dev-tag::after { animation: none; } }
 
+/* Horizontal-only scrollers: never scroll vertically and never trap the page's vertical
+   swipe on touch devices (overflow-x:auto alone makes overflow-y auto too). */
+.h-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+}
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 

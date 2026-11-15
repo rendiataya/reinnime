@@ -40,9 +40,9 @@ export default function HeroCarousel({ items }: { items: Card[] }) {
       onMouseLeave={() => setPaused(false)}
       onTouchStart={() => setPaused(true)}
     >
-      <div ref={ref} className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto">
+      <div ref={ref} className="no-scrollbar h-scroll flex snap-x snap-mandatory">
         {items.map((c, idx) => (
-          <Link key={c.slug} href={`/anime/${c.slug}`} className="relative w-full shrink-0 snap-center">
+          <Link key={c.slug} href={`/anime/${c.slug}`} className="relative w-full shrink-0 snap-center overflow-hidden">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={c.image} alt="" referrerPolicy="no-referrer" loading={idx ? "lazy" : "eager"} className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
             <div className="relative flex min-h-[200px] items-center gap-4 bg-gradient-to-r from-black/85 via-black/55 to-black/10 p-4 pb-9 sm:min-h-[260px] sm:gap-6 sm:p-8 md:p-10">

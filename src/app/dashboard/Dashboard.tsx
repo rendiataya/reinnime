@@ -56,7 +56,7 @@ export default function Dashboard({
         <h1 className="text-2xl font-extrabold">Dashboard</h1>
         <span className="rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white">Akses DEV</span>
       </div>
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <div className="no-scrollbar -mx-4 flex gap-2 h-scroll px-4 md:mx-0 md:px-0">
         {TABS.map(({ id, label, icon: Icon }) => (
           <button
             key={id}
@@ -153,7 +153,7 @@ function UsersTab({ users, catalog, selfUid }: { users: Row[]; catalog: Catalog;
           <Search size={16} className="muted absolute left-3 top-1/2 -translate-y-1/2" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama atau email…" className={`${input} pl-9`} />
         </label>
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+        <div className="no-scrollbar flex gap-1.5 h-scroll">
           {(["all", "staff", "muted", "blocked"] as const).map((f) => (
             <button key={f} onClick={() => setFilter(f)} className={chip(filter === f)}>
               {{ all: "Semua", staff: "Staff", muted: "Di-mute", blocked: "Diblokir" }[f]}

@@ -39,10 +39,10 @@ export default async function AnimeList({ searchParams }: { searchParams: Promis
   return (
     <>
       <SectionTitle title={title} />
-      <div className="no-scrollbar -mx-4 mb-2 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <div className="no-scrollbar -mx-4 mb-2 flex gap-2 h-scroll px-4 md:mx-0 md:px-0">
         {ORDERS.map((o) => <Link key={o.v} href={qs({ order: o.v })} className={chip(o.v === order)}>{o.l}</Link>)}
       </div>
-      <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 md:mx-0 md:px-0">
+      <div className="no-scrollbar -mx-4 mb-5 flex gap-2 h-scroll px-4 md:mx-0 md:px-0">
         <Link href={qs({ status: undefined, type: undefined })} className={chip(!status && !type)}>Semua</Link>
         <Link href={qs({ status: "Currently Airing" })} className={chip(status === "Currently Airing")}>Tayang</Link>
         <Link href={qs({ status: "Finished Airing" })} className={chip(status === "Finished Airing")}>Tamat</Link>
