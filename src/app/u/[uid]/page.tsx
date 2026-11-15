@@ -80,7 +80,7 @@ export default async function PublicProfile({ params }: P) {
 
       {canMod && me && (
         <UserAdmin
-          user={{ uid: p.uid, name: p.name, role: p.role, tags: p.tags, banners: p.banners, mutedUntil: p.mutedUntil, blocked: p.blocked, protected: isProtected(p.uid) }}
+          user={{ uid: p.uid, name: p.name, role: p.role, tags: p.tags, banners: p.banners, mutedUntil: p.mutedUntil, blocked: p.blocked, protected: isProtected(p.uid) || p.dev }}
           catalog={catalog}
           selfUid={me.uid}
         />

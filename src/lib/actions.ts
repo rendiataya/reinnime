@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import * as store from "@/lib/db";
 import { can, untilText, type Perm } from "@/lib/perms";
 import { isEmbedAlive } from "@/lib/scraper";
+import { DEV_TAG_ID } from "@/lib/devtag";
 
 type Res<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 const fail = (error: string) => ({ ok: false as const, error });
@@ -77,6 +78,7 @@ export async function addCommentAction(
     if (!okItem(gift.itemId) || !(total >= 1 && total <= 1000)) return fail("Hadiah tidak valid.");
     const cat = await store.getCatalog();
     if (gift.kind === "banner" ? !cat.banners[gift.itemId] : !cat.tags[gift.itemId]) return fail("Item tidak ditemukan.");
+    if (gift.kind === "tag" && cat.tags[gift.itemId]?.system) return fail("Tag sistem tidak bisa dijadikan hadiah.");
     spec = { kind: gift.kind, itemId: gift.itemId, total };
   }
   const comment = await store.addComment(u.email, target, body || "🎁", { name: u.name, image: u.image }, parentId, spec);
@@ -112,7 +114,8 @@ async function moderationTarget(uid: string) {
   if (!okUid(uid)) throw new Error("bad uid");
   const me = await requirePerm("moderate");
   if (uid === me.profile.uid) return { me, error: "Tidak bisa memoderasi akun sendiri." };
-  if (store.isProtected(uid)) return { me, error: "Akun ini dilindungi (DEV utama)." };
+  const target = await store.getProfileByUid(uid);
+  if (store.isProtected(uid) || target?.dev) return { me, error: "Akun DEV tidak bisa dimoderasi." };
   return { me, error: null };
 }
 
@@ -135,10 +138,12 @@ export async function blockUserAction(uid: string, blocked: boolean): Promise<Re
 }
 
 export async function setRoleAction(uid: string, role: store.Role): Promise<Res> {
-  if (!okUid(uid) || !["dev", "admin", "user"].includes(role)) return fail("Input tidak valid.");
+  if (!okUid(uid) || !["admin", "user"].includes(role))
+    return fail(role === "dev" ? "Tag DEV hanya bisa dipasang lewat perintah di server (npm run tag)." : "Input tidak valid.");
   const me = await requirePerm("roles");
   if (uid === me.profile.uid) return fail("Tidak bisa mengubah role sendiri.");
-  if (store.isProtected(uid)) return fail("Akun ini dilindungi (DEV utama).");
+  const target = await store.getProfileByUid(uid);
+  if (store.isProtected(uid) || target?.dev) return fail("Tag DEV hanya bisa dilepas lewat perintah di server (npm run tag).");
   await store.setRole(uid, role);
   revalidatePath("/", "layout");
   return { ok: true };
@@ -148,6 +153,7 @@ export async function setRoleAction(uid: string, role: store.Role): Promise<Res>
 
 export async function setUserItemAction(uid: string, kind: "tag" | "banner", itemId: string, give: boolean): Promise<Res> {
   if (!okUid(uid) || !okItem(itemId)) return fail("Input tidak valid.");
+  if (kind === "tag" && itemId === DEV_TAG_ID) return fail("Tag DEV hanya bisa dipasang/dilepas lewat perintah di server.");
   await requirePerm(kind === "tag" ? "tags" : "banners");
   if (kind === "tag") await (give ? store.giveTag(uid, itemId) : store.takeTag(uid, itemId));
   else await (give ? store.giveBanner(uid, itemId) : store.takeBanner(uid, itemId));
@@ -191,6 +197,7 @@ export async function saveTagAction(input: Partial<store.Tag>): Promise<Res<{ ta
   const tag: store.Tag = {
     id, label, color: input.color!, bg: input.bg!, bg2: input.bg2 || undefined,
     style: input.style as store.TagStyle, icon: input.icon || undefined,
+    system: id === DEV_TAG_ID || undefined,
   };
   await store.saveTag(tag);
   revalidatePath("/", "layout");
@@ -199,6 +206,7 @@ export async function saveTagAction(input: Partial<store.Tag>): Promise<Res<{ ta
 
 export async function deleteTagAction(id: string): Promise<Res> {
   if (!okItem(id)) return fail("Input tidak valid.");
+  if (id === DEV_TAG_ID) return fail("Tag DEV adalah tag sistem dan tidak bisa dihapus.");
   await requirePerm("tags");
   await store.deleteTag(id);
   revalidatePath("/", "layout");

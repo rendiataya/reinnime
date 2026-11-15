@@ -212,7 +212,12 @@ function TagsTab({ catalog }: { catalog: Catalog }) {
           });
         }}
       >
-        <h2 className="mb-4 font-bold">{t.id ? "Edit tag" : "Buat tag baru"}</h2>
+        <h2 className="mb-1 font-bold">{t.id ? `Edit tag${t.system ? " sistem" : ""}` : "Buat tag baru"}</h2>
+        <p className="muted mb-4 text-xs">
+          {t.system
+            ? "Tampilan dan nama tag DEV bisa diubah di sini. Memasang/melepas DEV hanya lewat perintah server: npm run tag."
+            : "Tag bisa diberikan ke user lewat tab Akun, profil user, atau hadiah di komentar."}
+        </p>
         <div className="space-y-3">
           <label className="block"><span className={label}>Nama / teks tag</span>
             <input value={t.label} maxLength={20} onChange={(e) => set({ label: e.target.value })} placeholder="mis. VIP, Moderator" className={input} />
@@ -243,7 +248,7 @@ function TagsTab({ catalog }: { catalog: Catalog }) {
           </div>
           <div className="surface-2 flex items-center gap-2 rounded-xl p-3">
             <span className="muted text-xs">Pratinjau:</span>
-            <UserBadge name="Nama User" level={5} tags={t.label ? [{ ...t, id: "preview" }] : []} className="text-sm" />
+            <UserBadge name="Nama User" level={5} tags={t.label ? [{ ...t, id: "preview", system: false }] : []} className="text-sm" />
           </div>
         </div>
         <div className="mt-4 flex gap-2">
@@ -258,12 +263,15 @@ function TagsTab({ catalog }: { catalog: Catalog }) {
       <div className={card}>
         <h2 className="mb-3 font-bold">Semua tag ({Object.keys(catalog.tags).length})</h2>
         <ul className="space-y-2">
-          {Object.values(catalog.tags).map((x) => (
+          {Object.values(catalog.tags).sort((a, b) => Number(!!b.system) - Number(!!a.system)).map((x) => (
             <li key={x.id} className="surface-2 flex items-center gap-3 rounded-xl p-2.5">
               <TagChip tag={x} />
-              <span className="muted flex-1 truncate text-xs">{STYLES.find((s) => s.id === x.style)?.label}</span>
+              <span className="muted flex-1 truncate text-xs">
+                {x.system && <span className="mr-1.5 rounded bg-blue-600 px-1.5 py-px text-[10px] font-bold text-white">SISTEM</span>}
+                {STYLES.find((s) => s.id === x.style)?.label}
+              </span>
               <button onClick={() => setT({ ...blankTag(), ...x })} className="muted hover:text-brand-500" aria-label="Edit"><Pencil size={15} /></button>
-              <button
+              {!x.system && <button
                 aria-label="Hapus"
                 className="muted hover:text-red-500"
                 onClick={async () => {
@@ -277,7 +285,7 @@ function TagsTab({ catalog }: { catalog: Catalog }) {
                 }}
               >
                 <Trash2 size={15} />
-              </button>
+              </button>}
             </li>
           ))}
           {!Object.keys(catalog.tags).length && <li className="muted text-sm">Belum ada tag.</li>}

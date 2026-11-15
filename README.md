@@ -23,6 +23,22 @@ Tanpa Upstash Redis, watchlist/like/komentar disimpan di memori (hilang saat res
 3. Isi `AUTH_SECRET` (`npx auth secret`), `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`.
 4. Di Google Cloud Console tambahkan redirect URI `https://<domain>/api/auth/callback/google`.
 
+## Memasang tag dari server (termasuk DEV)
+Tag DEV menentukan akses Dashboard, jadi hanya bisa dipasang/dilepas lewat perintah ini.
+Tampilan & nama tag DEV tetap bisa diedit di Dashboard → Tag.
+
+Isi dulu `.env.local` dengan `KV_REST_API_URL` dan `KV_REST_API_TOKEN`
+(Vercel → Storage → database Upstash → **Show secret**), lalu:
+
+```bash
+npm run tag -- add someone@gmail.com dev      # jadikan DEV
+npm run tag -- remove someone@gmail.com dev   # cabut DEV
+npm run tag -- add someone@gmail.com og       # pasang tag kustom (id dari `npm run tag -- tags`)
+npm run tag -- user someone@gmail.com         # lihat role & tag
+npm run tag -- tags                           # daftar semua tag
+```
+Email di env `DEV_EMAILS` (Vercel) selalu DEV dan dilindungi dari moderasi.
+
 ## Catatan scraper
 - Sumber: `SAMEHADAKU_BASE` (default `https://v2.samehadaku.how`). Ganti env ini kalau domainnya pindah.
 - Fetch memakai `node:https` (bukan `fetch`) karena Cloudflare di sumber menantang fingerprint `fetch` Node.

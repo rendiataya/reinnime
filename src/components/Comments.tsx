@@ -29,7 +29,7 @@ function GiftPicker({ catalog, value, onChange }: { catalog: Catalog; value: Gif
   const [kind, setKind] = useState<"banner" | "tag">(value?.kind || "banner");
   const [itemId, setItemId] = useState(value?.itemId || "");
   const [total, setTotal] = useState(value?.total || 1);
-  const items = kind === "banner" ? Object.values(catalog.banners) : Object.values(catalog.tags);
+  const items = kind === "banner" ? Object.values(catalog.banners) : Object.values(catalog.tags).filter((t) => !t.system);
   const tab = (on: boolean) => `flex-1 rounded-lg py-1.5 text-xs font-semibold ${on ? "bg-brand-500 text-white" : "surface-2"}`;
 
   return (

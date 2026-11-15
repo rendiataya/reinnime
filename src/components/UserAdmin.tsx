@@ -24,7 +24,8 @@ export default function UserAdmin({
   const [msg, setMsg] = useState("");
   const [pending, start] = useTransition();
   const mod = useModeration((patch) => setU((x) => ({ ...x, ...patch })));
-  const locked = u.protected || u.uid === selfUid;
+  const locked = u.protected || u.role === "dev" || u.uid === selfUid;
+  const userTags = Object.values(catalog.tags).filter((t) => !t.system);
   const muted = u.mutedUntil > Date.now();
 
   const toggleItem = (kind: "tag" | "banner", id: string) => {
@@ -45,7 +46,13 @@ export default function UserAdmin({
   return (
     <div className={`space-y-4 ${compact ? "" : "surface bordered rounded-2xl border p-4 md:p-5"}`}>
       {!compact && <h2 className="font-bold">Kontrol DEV</h2>}
-      {locked && <p className="muted text-xs">{u.uid === selfUid ? "Ini akunmu sendiri — moderasi dinonaktifkan." : "Akun DEV utama — tidak bisa dimoderasi."}</p>}
+      {locked && (
+        <p className="muted text-xs">
+          {u.uid === selfUid
+            ? "Ini akunmu sendiri — moderasi dinonaktifkan."
+            : "Akun DEV — tidak bisa dimoderasi. Tag DEV hanya bisa dilepas lewat perintah server (npm run tag)."}
+        </p>
+      )}
 
       {!locked && (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -104,8 +111,8 @@ export default function UserAdmin({
             >
               <option value="user">User</option>
               <option value="admin">Admin</option>
-              <option value="dev">DEV</option>
             </select>
+            <p className="muted mt-1 text-[11px]">DEV hanya bisa diberikan lewat perintah server.</p>
           </div>
         </div>
       )}
@@ -113,8 +120,8 @@ export default function UserAdmin({
       <div>
         <p className={h}>Tag</p>
         <div className="flex flex-wrap gap-1.5">
-          {Object.values(catalog.tags).length === 0 && <span className="muted text-xs">Belum ada tag. Buat di Dashboard → Tag.</span>}
-          {Object.values(catalog.tags).map((t) => {
+          {userTags.length === 0 && <span className="muted text-xs">Belum ada tag. Buat di Dashboard → Tag.</span>}
+          {userTags.map((t) => {
             const on = u.tags.includes(t.id);
             return (
               <button key={t.id} disabled={pending} onClick={() => toggleItem("tag", t.id)}

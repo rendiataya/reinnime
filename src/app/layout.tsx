@@ -8,6 +8,9 @@ import Topbar from "@/components/Topbar";
 import { accentBootScript } from "@/components/accent";
 import { getMe } from "@/lib/me";
 import { DialogProvider } from "@/components/Dialog";
+import { DevTagProvider } from "@/components/DevTag";
+import { getCatalog } from "@/lib/db";
+import { DEFAULT_DEV_TAG, DEV_TAG_ID } from "@/lib/devtag";
 import { can } from "@/lib/perms";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -26,7 +29,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const me = await getMe();
+  const [me, catalog] = await Promise.all([getMe(), getCatalog().catch(() => null)]);
   return (
     <html lang="id" suppressHydrationWarning className={inter.variable}>
       <head>
@@ -35,12 +38,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="font-sans antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
          <DialogProvider>
+         <DevTagProvider tag={catalog?.tags[DEV_TAG_ID] || DEFAULT_DEV_TAG}>
           <Sidebar showDashboard={!!me && !me.blocked && can(me.role, "dashboard")} />
           <div className="md:pl-60">
             <Topbar />
             <main className="mx-auto max-w-7xl px-4 pb-24 pt-4 md:px-6 md:pb-10">{children}</main>
           </div>
           <BottomNav />
+         </DevTagProvider>
          </DialogProvider>
         </ThemeProvider>
       </body>

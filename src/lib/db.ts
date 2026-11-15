@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { can } from "@/lib/perms";
+import { DEFAULT_DEV_TAG, DEV_TAG_ID } from "@/lib/devtag";
 
 /**
  * Tiny storage layer. Uses Upstash Redis when env vars are set (production on Vercel),
@@ -228,6 +229,7 @@ export type Tag = {
   bg2?: string; // second color for gradient/shine
   style: TagStyle;
   icon?: string; // key from TAG_ICONS
+  system?: boolean; // built-in (DEV): editable look, but not deletable or assignable from the UI
 };
 export type Banner = {
   id: string;
@@ -245,10 +247,13 @@ export async function getCatalog() {
   const banners: Record<string, Banner> = {};
   for (const [k, v] of Object.entries(t || {})) tags[k] = parse<Tag>(v);
   for (const [k, v] of Object.entries(b || {})) banners[k] = parse<Banner>(v);
+  // the DEV tag always exists; stored copy only overrides its look/label
+  tags[DEV_TAG_ID] = { ...DEFAULT_DEV_TAG, ...(tags[DEV_TAG_ID] || {}), id: DEV_TAG_ID, system: true };
   return { tags, banners };
 }
 export async function saveTag(t: Tag) { await db.hset("tags", { [t.id]: JSON.stringify(t) }); }
 export async function deleteTag(id: string) {
+  if (id === DEV_TAG_ID) throw new Error("system tag");
   await db.hdel("tags", id);
   for (const u of await listUsers()) if (u.tags.includes(id)) await takeTag(u.uid, id);
 }
