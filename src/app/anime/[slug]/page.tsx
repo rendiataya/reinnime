@@ -1,0 +1,108 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Star, Package, Play } from "lucide-react";
+import { getAnime } from "@/lib/scraper";
+import { auth } from "@/auth";
+import { getComments, getLikes, inWatchlist } from "@/lib/db";
+import { LikeButton, ShareButton, WatchlistButton } from "@/components/Actions";
+import Comments from "@/components/Comments";
+import Synopsis from "@/components/Synopsis";
+
+type P = { params: Promise<{ slug: string }> };
+
+export async function generateMetadata({ params }: P) {
+  const a = await getAnime((await params).slug).catch(() => null);
+  return { title: a?.title || "Anime", description: a?.synopsis?.slice(0, 160) };
+}
+
+export default async function AnimePage({ params }: P) {
+  const { slug } = await params;
+  const [a, session] = await Promise.all([getAnime(slug), auth()]);
+  if (!a) notFound();
+  const email = session?.user?.email || undefined;
+  const target = `anime:${slug}`;
+  const [likes, comments, saved] = await Promise.all([
+    getLikes(target, email),
+    getComments(target),
+    email ? inWatchlist(email, slug) : false,
+  ]);
+  const first = a.episodes[a.episodes.length - 1];
+
+  return (
+    <div className="space-y-6">
+      <section className="relative overflow-hidden rounded-3xl">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={a.image} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
+        <div className="relative flex flex-col gap-5 bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/70 to-transparent p-5 sm:flex-row md:p-8">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={a.image} alt={a.title} referrerPolicy="no-referrer" className="mx-auto aspect-[3/4] w-40 shrink-0 rounded-2xl object-cover shadow-2xl sm:mx-0 md:w-52" />
+          <div className="min-w-0 flex-1">
+            <h1 className="text-2xl font-extrabold md:text-3xl">{a.title}</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+              {a.score && (
+                <span className="flex items-center gap-1 font-semibold"><Star size={15} className="fill-yellow-400 text-yellow-400" />{a.score}</span>
+              )}
+              {a.genres.map((g) => (
+                <Link key={g.slug} href={`/genre/${g.slug}`} className="surface-2 rounded-full px-3 py-0.5 text-xs hover:text-brand-500">{g.name}</Link>
+              ))}
+            </div>
+            <Synopsis text={a.synopsis} />
+            <div className="mt-4 flex flex-wrap gap-2">
+              {first && (
+                <Link href={`/watch/${first.slug}`} className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600">
+                  <Play size={16} fill="currentColor" /> Tonton Ep {first.number || 1}
+                </Link>
+              )}
+              <WatchlistButton item={{ slug, title: a.title, image: a.image }} saved={saved} authed={!!email} />
+              <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!email} meta={{ title: a.title, image: a.image }} />
+              <ShareButton title={a.title} />
+              {a.batch && (
+                <Link href={`/batch/${a.batch}`} className="surface bordered flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium hover:border-brand-500">
+                  <Package size={17} /> Download Batch
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <section className="surface bordered rounded-2xl border p-4 md:p-5 lg:col-span-2">
+          <h2 className="mb-3 text-lg font-bold">Daftar Episode ({a.episodes.length})</h2>
+          <div className="grid max-h-[560px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            {a.episodes.map((e) => (
+              <Link key={e.slug} href={`/watch/${e.slug}`} className="surface-2 group flex items-center gap-3 rounded-xl p-2 hover:ring-1 hover:ring-brand-500">
+                <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-black/20 sm:w-32">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={e.image || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${e.image ? "" : "opacity-60 blur-[1px]"}`} />
+                  <span className="absolute bottom-1 left-1 rounded bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">EP {e.number || "?"}</span>
+                </div>
+                <div className="min-w-0">
+                  <p className="line-clamp-2 text-sm font-medium group-hover:text-brand-500">
+                    {e.title.replace(a.title, "").trim() || e.title}
+                  </p>
+                  <p className="muted mt-0.5 text-xs">{e.date}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+        {a.info.length > 0 && (
+          <section className="surface bordered h-fit rounded-2xl border p-4 md:p-5">
+            <h2 className="mb-3 text-lg font-bold">Informasi</h2>
+            <dl className="space-y-2 text-sm">
+              {a.info.map((i) => (
+                <div key={i.label} className="flex gap-3">
+                  <dt className="muted w-28 shrink-0">{i.label}</dt>
+                  <dd className="min-w-0 font-medium">{i.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+      </div>
+
+      <Comments target={target} initial={comments} me={email ? { email, name: session?.user?.name, image: session?.user?.image } : undefined} />
+    </div>
+  );
+}

@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-brand-400: #fb7185;
+  --color-brand-500: #f43f5e;
+  --color-brand-600: #e11d48;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Accent themes — chosen in /settings, stored in localStorage, applied as <html data-accent> */
+html[data-accent="blue"]   { --color-brand-400: #60a5fa; --color-brand-500: #3b82f6; --color-brand-600: #2563eb; }
+html[data-accent="green"]  { --color-brand-400: #34d399; --color-brand-500: #10b981; --color-brand-600: #059669; }
+html[data-accent="purple"] { --color-brand-400: #a78bfa; --color-brand-500: #8b5cf6; --color-brand-600: #7c3aed; }
+html[data-accent="orange"] { --color-brand-400: #fb923c; --color-brand-500: #f97316; --color-brand-600: #ea580c; }
+html[data-accent="pink"]   { --color-brand-400: #f472b6; --color-brand-500: #ec4899; --color-brand-600: #db2777; }
+html[data-accent="teal"]   { --color-brand-400: #2dd4bf; --color-brand-500: #14b8a6; --color-brand-600: #0d9488; }
+
+:root {
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #eef0f5;
+  --text: #14161c;
+  --muted: #646b7a;
+  --border: #e3e6ee;
+}
+.dark {
+  --bg: #0d0e12;
+  --surface: #16181e;
+  --surface-2: #1f222a;
+  --text: #eceef3;
+  --muted: #9097a6;
+  --border: #272a33;
+}
+
+html { color-scheme: light; }
+html.dark { color-scheme: dark; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.surface { background: var(--surface); }
+.surface-2 { background: var(--surface-2); }
+.muted { color: var(--muted); }
+.bordered { border-color: var(--border); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.pb-safe { padding-bottom: env(safe-area-inset-bottom); }
