@@ -13,9 +13,5 @@ export function DevTagProvider({ tag, children }: { tag: Tag; children: React.Re
 
 export default function DevTag() {
   const tag = useContext(DevTagCtx);
-  return (
-    <span className="rounded-md shadow-[0_0_10px_rgba(56,152,255,.45)]" style={tag.style === "shine" ? { boxShadow: `0 0 10px ${tag.bg}88` } : { boxShadow: "none" }}>
-      <TagChip tag={tag} />
-    </span>
-  );
+  return <TagChip tag={tag} glow />;
 }

@@ -7,10 +7,10 @@ export const TAG_ICONS: Record<string, LucideIcon> = {
 };
 
 /** Renders a custom tag created in the dashboard. */
-export default function TagChip({ tag }: { tag: Tag }) {
+export default function TagChip({ tag, glow }: { tag: Tag; glow?: boolean }) {
   const Icon = tag.icon ? TAG_ICONS[tag.icon] : undefined;
   const two = tag.bg2 || tag.bg;
-  const style: React.CSSProperties =
+  const base: React.CSSProperties =
     tag.style === "outline"
       ? { color: tag.color, boxShadow: `inset 0 0 0 1.5px ${tag.bg}`, background: "transparent" }
       : tag.style === "gradient" || tag.style === "shine"
@@ -18,6 +18,9 @@ export default function TagChip({ tag }: { tag: Tag }) {
         : tag.style === "glow"
           ? { color: tag.color, background: tag.bg, boxShadow: `0 0 10px ${tag.bg}` }
           : { color: tag.color, background: tag.bg };
+  // optional soft glow hugging the chip itself (used by the DEV tag)
+  const style: React.CSSProperties =
+    glow && tag.style !== "glow" && tag.style !== "outline" ? { ...base, boxShadow: `0 0 8px ${tag.bg}99` } : base;
   return (
     <span
       title={tag.label}
