@@ -2,7 +2,7 @@
  * Role → permission map. DEV has everything. ADMIN exists as a role that can be assigned
  * in the dashboard, but has no permissions yet — add them here when needed.
  */
-export const PERMS = ["dashboard", "moderate", "roles", "tags", "banners", "gift"] as const;
+export const PERMS = ["dashboard", "moderate", "roles", "tags", "banners", "gift", "announce", "rewards"] as const;
 export type Perm = (typeof PERMS)[number];
 
 const ROLE_PERMS: Record<string, readonly Perm[]> = {

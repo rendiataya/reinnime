@@ -155,14 +155,26 @@ export async function touchUser(email: string, google: { name?: string | null; i
   if (google.image) patch.gimage = google.image;
   if (!h?.createdAt) patch.createdAt = now;
   await Promise.all([db.hset(`u:${uid}`, patch), db.sadd("users", uid)]);
+  // hand out any "log in during this period" rewards
+  return (await applyAutoRules(uid, toProfile(uid, h))) > 0;
 }
 
 /** Current user's profile (one read) + register/refresh them in the user list. */
 export async function loadMe(email: string, google: { name?: string | null; image?: string | null }) {
   const uid = uidOf(email);
   const h = await db.hgetall(`u:${uid}`);
-  await touchUser(email, google, h).catch(() => {});
-  return toProfile(uid, h, google);
+  const granted = await touchUser(email, google, h).catch(() => false);
+  // re-read so freshly granted items show up on this very request
+  return toProfile(uid, granted ? await db.hgetall(`u:${uid}`) : h, google);
+}
+
+/** Runs on every sign-in (not throttled), so a login inside a reward window always counts. */
+export async function onSignIn(email: string) {
+  const uid = uidOf(email);
+  const h = await db.hgetall(`u:${uid}`);
+  await db.sadd("users", uid);
+  if (!h?.createdAt) await db.hset(`u:${uid}`, { createdAt: Date.now(), email });
+  await applyAutoRules(uid, toProfile(uid, h));
 }
 
 /** Full user rows for the dashboard (includes email — never send this to normal users). */
@@ -261,6 +273,92 @@ export async function saveBanner(b: Banner) { await db.hset("banners", { [b.id]:
 export async function deleteBanner(id: string) {
   await db.hdel("banners", id);
   for (const u of await listUsers()) if (u.banners.includes(id)) await takeBanner(u.uid, id);
+}
+
+/* ---------- announcements (shown at the top of the home page) ---------- */
+export type AnnTone = "brand" | "info" | "success" | "warning" | "danger" | "promo";
+export type Announcement = {
+  id: string;
+  title: string;
+  body: string;
+  image?: string; // data URL
+  imageOnly: boolean; // render the image as a full-width banner, text hidden
+  linkUrl?: string;
+  linkText?: string;
+  tone: AnnTone;
+  startAt: number; // 0 = immediately
+  endAt: number; // 0 = never
+  enabled: boolean;
+  dismissible: boolean;
+  createdAt: number;
+};
+
+export async function listAnnouncements(): Promise<Announcement[]> {
+  const h = (await db.hgetall("ann")) || {};
+  return Object.values(h).map((v) => parse<Announcement>(v)).sort((a, b) => b.createdAt - a.createdAt);
+}
+export const annStatus = (a: Announcement, now = Date.now()) =>
+  !a.enabled ? "off" : a.startAt && now < a.startAt ? "scheduled" : a.endAt && now > a.endAt ? "ended" : "live";
+export async function getActiveAnnouncements() {
+  return (await listAnnouncements()).filter((a) => annStatus(a) === "live");
+}
+export async function saveAnnouncement(a: Announcement) { await db.hset("ann", { [a.id]: JSON.stringify(a) }); }
+export async function deleteAnnouncement(id: string) { await db.hdel("ann", id); }
+
+/* ---------- auto rewards: "everyone who logs in during this period gets X" ---------- */
+export type AutoRule = {
+  id: string;
+  name: string;
+  kind: "tag" | "banner";
+  itemId: string;
+  startAt: number;
+  endAt: number; // 0 = no end
+  enabled: boolean;
+  createdAt: number;
+};
+
+export async function listRules(): Promise<(AutoRule & { granted: number })[]> {
+  const h = (await db.hgetall("rules")) || {};
+  const rules = Object.values(h).map((v) => parse<AutoRule>(v)).sort((a, b) => b.createdAt - a.createdAt);
+  const counts = await Promise.all(rules.map((r) => db.scard(`ruleg:${r.id}`)));
+  return rules.map((r, i) => ({ ...r, granted: counts[i] }));
+}
+export const ruleActive = (r: AutoRule, now = Date.now()) =>
+  r.enabled && now >= r.startAt && (!r.endAt || now <= r.endAt);
+export async function saveRule(r: AutoRule) { await db.hset("rules", { [r.id]: JSON.stringify(r) }); }
+export async function deleteRule(id: string) { await db.hdel("rules", id); }
+
+async function grantFromRule(r: AutoRule, uid: string, p: Profile) {
+  if (r.kind === "tag" ? p.tags.includes(r.itemId) : p.banners.includes(r.itemId)) return false;
+  // each rule rewards an account at most once, even if the item was later removed
+  if (!Number(await db.sadd(`ruleg:${r.id}`, uid))) return false;
+  if (r.kind === "tag") await giveTag(uid, r.itemId);
+  else await giveBanner(uid, r.itemId);
+  return true;
+}
+
+/** Apply every currently-active rule to one user. Returns how many items were granted. */
+export async function applyAutoRules(uid: string, p: Profile) {
+  if (p.blocked) return 0;
+  const h = (await db.hgetall("rules")) || {};
+  const active = Object.values(h).map((v) => parse<AutoRule>(v)).filter((r) => ruleActive(r));
+  let n = 0;
+  for (const r of active) if (await grantFromRule(r, uid, p)) n++;
+  return n;
+}
+
+/** Retroactively apply a rule to accounts whose last visit falls inside its period. */
+export async function applyRuleToPast(ruleId: string) {
+  const raw = await db.hgetall("rules");
+  const r = raw?.[ruleId] ? parse<AutoRule>(raw[ruleId]) : null;
+  if (!r) return 0;
+  const end = r.endAt || Date.now();
+  let n = 0;
+  for (const u of await listUsers()) {
+    if (u.blocked || u.lastSeen < r.startAt || u.lastSeen > end) continue;
+    if (await grantFromRule(r, u.uid, u)) n++;
+  }
+  return n;
 }
 
 /** Totals for the dashboard overview. */

@@ -249,6 +249,94 @@ export async function deleteBannerAction(id: string): Promise<Res> {
   return { ok: true };
 }
 
+/* ---------- announcements (DEV) ---------- */
+
+const MAX_ANN_IMG = 600_000; // ~450 KB JPEG as data URL
+const TONES = ["brand", "info", "success", "warning", "danger", "promo"];
+const okTime = (t: unknown) => Number.isFinite(Number(t)) && Number(t) >= 0 && Number(t) < 4_102_444_800_000;
+
+export async function saveAnnouncementAction(input: Partial<store.Announcement>): Promise<Res<{ ann: store.Announcement }>> {
+  await requirePerm("announce");
+  const title = String(input.title || "").trim().slice(0, 120);
+  const body = String(input.body || "").trim().slice(0, 600);
+  const image = input.image ? String(input.image) : undefined;
+  if (image && (!/^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > MAX_ANN_IMG))
+    return fail("Gambar tidak valid atau terlalu besar.");
+  if (!title && !body && !image) return fail("Isi judul, teks, atau gambar.");
+  const linkUrl = String(input.linkUrl || "").trim();
+  if (linkUrl && !/^(https?:\/\/|\/)[^\s]*$/i.test(linkUrl)) return fail("Link harus diawali https:// atau /");
+  if (!TONES.includes(String(input.tone))) return fail("Warna tidak valid.");
+  if (!okTime(input.startAt) || !okTime(input.endAt)) return fail("Waktu tidak valid.");
+  const startAt = Number(input.startAt) || 0;
+  const endAt = Number(input.endAt) || 0;
+  if (endAt && startAt && endAt <= startAt) return fail("Waktu selesai harus setelah waktu mulai.");
+  const old = input.id && okItem(input.id) ? input.id : null;
+  const ann: store.Announcement = {
+    id: old || `ann-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    title, body, image,
+    imageOnly: !!image && !!input.imageOnly,
+    linkUrl: linkUrl || undefined,
+    linkText: String(input.linkText || "").trim().slice(0, 30) || undefined,
+    tone: input.tone as store.AnnTone,
+    startAt, endAt,
+    enabled: input.enabled !== false,
+    dismissible: input.dismissible !== false,
+    createdAt: Number(input.createdAt) || Date.now(),
+  };
+  await store.saveAnnouncement(ann);
+  revalidatePath("/");
+  return { ok: true, ann };
+}
+
+export async function deleteAnnouncementAction(id: string): Promise<Res> {
+  if (!okItem(id)) return fail("Input tidak valid.");
+  await requirePerm("announce");
+  await store.deleteAnnouncement(id);
+  revalidatePath("/");
+  return { ok: true };
+}
+
+/* ---------- auto rewards (DEV) ---------- */
+
+export async function saveRuleAction(input: Partial<store.AutoRule>): Promise<Res<{ rule: store.AutoRule }>> {
+  await requirePerm("rewards");
+  const name = String(input.name || "").trim().slice(0, 60);
+  if (!name) return fail("Nama aturan wajib diisi.");
+  const kind = input.kind === "banner" ? "banner" : "tag";
+  const itemId = String(input.itemId || "");
+  if (!okItem(itemId)) return fail("Pilih tag atau banner.");
+  const cat = await store.getCatalog();
+  if (kind === "tag" ? !cat.tags[itemId] || cat.tags[itemId].system : !cat.banners[itemId]) return fail("Item tidak valid.");
+  if (!okTime(input.startAt) || !okTime(input.endAt)) return fail("Waktu tidak valid.");
+  const startAt = Number(input.startAt) || Date.now();
+  const endAt = Number(input.endAt) || 0;
+  if (endAt && endAt <= startAt) return fail("Waktu selesai harus setelah waktu mulai.");
+  const old = input.id && okItem(input.id) ? input.id : null;
+  const rule: store.AutoRule = {
+    id: old || `rule-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+    name, kind, itemId, startAt, endAt,
+    enabled: input.enabled !== false,
+    createdAt: Number(input.createdAt) || Date.now(),
+  };
+  await store.saveRule(rule);
+  return { ok: true, rule };
+}
+
+export async function deleteRuleAction(id: string): Promise<Res> {
+  if (!okItem(id)) return fail("Input tidak valid.");
+  await requirePerm("rewards");
+  await store.deleteRule(id);
+  return { ok: true };
+}
+
+export async function applyRuleToPastAction(id: string): Promise<Res<{ granted: number }>> {
+  if (!okItem(id)) return fail("Input tidak valid.");
+  await requirePerm("rewards");
+  const granted = await store.applyRuleToPast(id);
+  revalidatePath("/", "layout");
+  return { ok: true, granted };
+}
+
 /* ---------- misc ---------- */
 
 /** Health-check embed URLs in the background (the watch page no longer waits for this). */

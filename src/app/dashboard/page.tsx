@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { getCatalog, isProtected, listUsers, siteStats } from "@/lib/db";
+import { getCatalog, isProtected, listAnnouncements, listRules, listUsers, siteStats } from "@/lib/db";
 import { getMe } from "@/lib/me";
 import { can } from "@/lib/perms";
 import Dashboard from "./Dashboard";
@@ -10,10 +10,14 @@ export default async function DashboardPage() {
   const me = await getMe();
   // pretend the page doesn't exist for anyone without access
   if (!me || me.blocked || !can(me.role, "dashboard")) notFound();
-  const [users, stats, catalog] = await Promise.all([listUsers(), siteStats(), getCatalog()]);
+  const [users, stats, catalog, announcements, rules] = await Promise.all([
+    listUsers(), siteStats(), getCatalog(), listAnnouncements(), listRules(),
+  ]);
   return (
     <Dashboard
       selfUid={me.uid}
+      announcements={announcements}
+      rules={rules}
       stats={stats}
       catalog={catalog}
       users={users.map((u) => ({

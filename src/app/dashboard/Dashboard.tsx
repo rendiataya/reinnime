@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import {
-  Activity, Ban, BarChart3, ChevronDown, Clock, ImageIcon, MessageSquare, Pencil, Plus, Search, Tag as TagIcon, Trash2, Users, VolumeX,
+  Activity, Ban, BarChart3, ChevronDown, Clock, Gift, ImageIcon, Megaphone, MessageSquare, Pencil, Plus, Search, Tag as TagIcon, Trash2, Users, VolumeX,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { deleteBannerAction, deleteTagAction, saveBannerAction, saveTagAction } from "@/lib/actions";
-import type { Banner, Tag, TagStyle } from "@/lib/db";
+import type { Announcement, AutoRule, Banner, Tag, TagStyle } from "@/lib/db";
+import { AnnouncementsTab, RewardsTab } from "./DashboardExtra";
 import { untilText } from "@/lib/perms";
 import TagChip, { BannerLayer, TAG_ICONS, bannerStyle } from "@/components/TagChip";
 import UserBadge, { Avatar } from "@/components/UserBadge";
@@ -26,6 +27,8 @@ const TABS = [
   { id: "users", label: "Akun", icon: Users },
   { id: "tags", label: "Tag", icon: TagIcon },
   { id: "banners", label: "Banner", icon: ImageIcon },
+  { id: "announce", label: "Pengumuman", icon: Megaphone },
+  { id: "rewards", label: "Hadiah Otomatis", icon: Gift },
 ] as const;
 
 const card = "surface bordered rounded-2xl border p-4 md:p-5";
@@ -40,7 +43,12 @@ function ago(t: number) {
   return `${Math.floor(s / 86400)} hari lalu`;
 }
 
-export default function Dashboard({ selfUid, stats, users, catalog }: { selfUid: string; stats: Stats; users: Row[]; catalog: Catalog }) {
+export default function Dashboard({
+  selfUid, stats, users, catalog, announcements, rules,
+}: {
+  selfUid: string; stats: Stats; users: Row[]; catalog: Catalog;
+  announcements: Announcement[]; rules: (AutoRule & { granted: number })[];
+}) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("overview");
   return (
     <div className="space-y-5">
@@ -63,6 +71,8 @@ export default function Dashboard({ selfUid, stats, users, catalog }: { selfUid:
       {tab === "users" && <UsersTab users={users} catalog={catalog} selfUid={selfUid} />}
       {tab === "tags" && <TagsTab catalog={catalog} />}
       {tab === "banners" && <BannersTab catalog={catalog} />}
+      {tab === "announce" && <AnnouncementsTab items={announcements} />}
+      {tab === "rewards" && <RewardsTab rules={rules} catalog={catalog} />}
     </div>
   );
 }
