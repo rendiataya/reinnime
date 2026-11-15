@@ -62,6 +62,19 @@ export async function toggleWatchlistAction(item: { slug: string; title: string;
   });
 }
 
+export async function toggleFavoriteAction(item: { slug: string; title: string; image: string }): Promise<Res<{ on: boolean }>> {
+  if (!okSlug(item.slug)) return fail("Anime tidak valid.");
+  const u = await requireUser();
+  const r = await store.toggleFavorite(u.profile.uid, {
+    slug: item.slug,
+    title: String(item.title).slice(0, 200),
+    image: String(item.image).slice(0, 500),
+  });
+  if (r === "full") return fail(`Favorit maksimal ${store.MAX_FAVORITES} anime.`);
+  await store.bumpVersion();
+  return { ok: true, on: r };
+}
+
 /* ---------- comments ---------- */
 
 export async function addCommentAction(

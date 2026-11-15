@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Ban, CalendarDays, Clock, MessageSquare, Pencil } from "lucide-react";
-import { getCatalog, getProfileByUid, isProtected, levelInfo } from "@/lib/db";
+import { getCatalog, getFavorites, getProfileByUid, isProtected, levelInfo } from "@/lib/db";
+import FavoritesSection from "@/components/FavoritesSection";
 import { getMe } from "@/lib/me";
 import { can, untilText } from "@/lib/perms";
 import UserBadge, { Avatar } from "@/components/UserBadge";
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: P) {
 export default async function PublicProfile({ params }: P) {
   const { uid } = await params;
   if (!/^[0-9a-f]{16}$/.test(uid)) notFound();
-  const [p, me, catalog] = await Promise.all([getProfileByUid(uid), getMe(), getCatalog()]);
+  const [p, me, catalog, favs] = await Promise.all([getProfileByUid(uid), getMe(), getCatalog(), getFavorites(uid).catch(() => [])]);
   if (!p) notFound();
 
   const banner = p.banner ? catalog.banners[p.banner] : undefined;
@@ -77,6 +78,8 @@ export default async function PublicProfile({ params }: P) {
           </div>
         </div>
       </section>
+
+      <FavoritesSection items={favs} own={isMe} />
 
       {canMod && me && (
         <UserAdmin

@@ -469,6 +469,30 @@ export async function toggleWatchlist(user: string, item: Omit<WatchItem, "added
   return true;
 }
 
+/* ---------- favorites (public, shown on the user's profile) ---------- */
+export type FavItem = { slug: string; title: string; image: string; addedAt: number };
+export const MAX_FAVORITES = 60;
+
+export async function getFavorites(uid: string): Promise<FavItem[]> {
+  const h = (await db.hgetall(`fav:${uid}`)) || {};
+  return Object.values(h).map((v) => parse<FavItem>(v)).sort((a, b) => b.addedAt - a.addedAt);
+}
+export async function isFavorite(uid: string, slug: string) {
+  const h = (await db.hgetall(`fav:${uid}`)) || {};
+  return slug in h;
+}
+/** Toggle; returns the new state, or "full" when the limit is reached. */
+export async function toggleFavorite(uid: string, item: Omit<FavItem, "addedAt">): Promise<boolean | "full"> {
+  const h = (await db.hgetall(`fav:${uid}`)) || {};
+  if (item.slug in h) {
+    await db.hdel(`fav:${uid}`, item.slug);
+    return false;
+  }
+  if (Object.keys(h).length >= MAX_FAVORITES) return "full";
+  await db.hset(`fav:${uid}`, { [item.slug]: JSON.stringify({ ...item, addedAt: Date.now() }) });
+  return true;
+}
+
 /* ---------- likes ---------- */
 export type AnimeMeta = { slug: string; title: string; image: string };
 

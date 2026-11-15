@@ -2,7 +2,8 @@ import Link from "next/link";
 import { LogOut, Bookmark, Package, ListVideo, Settings } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { LayoutDashboard, User as UserIcon } from "lucide-react";
-import { getCatalog, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
+import { getCatalog, getFavorites, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
+import FavoritesSection from "@/components/FavoritesSection";
 import { can } from "@/lib/perms";
 import BannerPicker from "./BannerPicker";
 import TagPicker from "./TagPicker";
@@ -31,6 +32,7 @@ export default async function ProfilePage() {
     );
   }
   const [wl, me, catalog] = await Promise.all([getWatchlist(u.email), getMe(), getCatalog()]);
+  const favs = me ? await getFavorites(me.uid).catch(() => []) : [];
   if (!me) return null;
   const lv = levelInfo(me.xp);
   const hours = Math.floor(me.watchSec / 3600);
@@ -40,6 +42,7 @@ export default async function ProfilePage() {
     <div className="mx-auto max-w-xl space-y-4">
       <ProfileEditor name={me.name} image={me.image} level={me.level} dev={me.dev} />
       <Link href={`/u/${me.uid}`} className={row}><UserIcon size={18} className="text-brand-500" /> Lihat profil publik saya</Link>
+      <FavoritesSection items={favs} own />
       <TagPicker
         owned={me.tags.map((t) => catalog.tags[t]).filter((t) => t && !t.system)}
         active={me.tag}

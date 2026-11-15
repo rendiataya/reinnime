@@ -1,8 +1,9 @@
 "use client";
-import { Heart, Share2, Bookmark, BookmarkCheck, Check } from "lucide-react";
+import { Heart, Share2, Bookmark, BookmarkCheck, Check, Star } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { toggleLikeAction, toggleWatchlistAction } from "@/lib/actions";
+import { toggleFavoriteAction, toggleLikeAction, toggleWatchlistAction } from "@/lib/actions";
+import { useDialog } from "./Dialog";
 
 const pill =
   "surface bordered flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition hover:border-brand-500 disabled:opacity-60";
@@ -49,6 +50,33 @@ export function ShareButton({ title }: { title: string }) {
       }}
     >
       {copied ? <Check size={17} /> : <Share2 size={17} />} {copied ? "Link disalin" : "Bagikan"}
+    </button>
+  );
+}
+
+export function FavoriteButton({
+  item, on: initial, authed,
+}: { item: { slug: string; title: string; image: string }; on: boolean; authed: boolean }) {
+  const router = useRouter();
+  const dialog = useDialog();
+  const [on, setOn] = useState(initial);
+  useEffect(() => setOn(initial), [initial]);
+  const [pending, start] = useTransition();
+  return (
+    <button
+      className={`${pill} ${on ? "border-amber-400 bg-amber-400 !text-black" : ""}`}
+      disabled={pending}
+      onClick={() => {
+        if (!authed) return router.push("/login");
+        setOn(!on);
+        start(async () => {
+          const r = await toggleFavoriteAction(item);
+          if (r.ok) setOn(r.on);
+          else { setOn(on); dialog.alert({ title: "Tidak bisa menambah favorit", message: r.error }); }
+        });
+      }}
+    >
+      <Star size={17} className={on ? "fill-black" : ""} /> {on ? "Favorit" : "Favoritkan"}
     </button>
   );
 }
