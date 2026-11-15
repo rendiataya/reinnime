@@ -1,9 +1,41 @@
 "use client";
-import { AlertTriangle, ChevronDown, RotateCw } from "lucide-react";
+import { AlertTriangle, ChevronDown, Maximize, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { probeServersAction } from "@/lib/actions";
 
 type Server = { name: string; url: string; resolution: string };
+
+/* ---- fullscreen + orientation helpers (with WebKit-prefixed fallbacks) ---- */
+type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> };
+type LockableOrientation = ScreenOrientation & { lock?: (o: string) => Promise<void> };
+
+const fsElement = () => document.fullscreenElement || (document as FsDoc).webkitFullscreenElement || null;
+const isTouch = () => window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+
+async function lockLandscape() {
+  try { await (screen.orientation as LockableOrientation)?.lock?.("landscape"); } catch { /* iOS / desktop: not supported */ }
+}
+function unlockOrientation() {
+  try { screen.orientation?.unlock?.(); } catch {}
+}
+async function toggleFullscreen(el: HTMLElement | null) {
+  if (!el) return;
+  const d = document as FsDoc;
+  if (fsElement()) {
+    await (document.exitFullscreen?.() || d.webkitExitFullscreen?.())?.catch?.(() => {});
+    return;
+  }
+  const t = el as FsEl;
+  try {
+    await (t.requestFullscreen ? t.requestFullscreen({ navigationUI: "hide" }) : t.webkitRequestFullscreen?.());
+  } catch {
+    // iPhone Safari can't fullscreen a <div>; fall back to the provider iframe's own fullscreen
+    const f = el.querySelector("iframe") as FsEl | null;
+    await (f?.requestFullscreen?.() || f?.webkitRequestFullscreen?.())?.catch?.(() => {});
+  }
+  if (isTouch()) lockLandscape();
+}
 
 const LOAD_TIMEOUT = 12000;
 const rank = (r: string) => (r === "Auto" ? 0 : parseInt(r)) || 0;
@@ -92,6 +124,25 @@ export default function Player({ servers }: { servers: Server[] }) {
     return () => clearTimeout(t);
   }, [notice]);
 
+  // Auto-landscape: whenever the player (our wrapper, or the provider's iframe via its own
+  // fullscreen button) goes fullscreen on a phone/tablet, lock the screen to landscape;
+  // release the lock when leaving fullscreen. Android supports this; iOS ignores it.
+  const frameBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onChange = () => {
+      const el = fsElement();
+      const ours = !!el && !!frameBox.current && (el === frameBox.current || frameBox.current.contains(el));
+      if (ours && isTouch()) lockLandscape();
+      else if (!el) unlockOrientation();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("webkitfullscreenchange", onChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("webkitfullscreenchange", onChange);
+    };
+  }, []);
+
   if (!resolutions.length || !current)
     return <div className="surface-2 muted grid aspect-video place-items-center rounded-2xl">Video belum tersedia.</div>;
 
@@ -107,7 +158,7 @@ export default function Player({ servers }: { servers: Server[] }) {
 
   return (
     <div>
-      <div className="relative aspect-video overflow-hidden rounded-2xl bg-black">
+      <div ref={frameBox} className="relative aspect-video overflow-hidden rounded-2xl bg-black">
         <iframe
           key={current.url}
           src={current.url}
@@ -150,6 +201,12 @@ export default function Player({ servers }: { servers: Server[] }) {
             </div>
           )}
         </div>
+        <button
+          onClick={() => toggleFullscreen(frameBox.current)}
+          className="surface-2 flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium hover:text-brand-500"
+        >
+          <Maximize size={15} /> Layar penuh
+        </button>
         <button
           onClick={() => fallback("Server dilaporkan error.")}
           className="surface-2 flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium hover:text-brand-500"

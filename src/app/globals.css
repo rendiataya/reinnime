@@ -80,6 +80,10 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+/* player wrapper in fullscreen: edge-to-edge, no rounded corners */
+:fullscreen { border-radius: 0 !important; }
+:-webkit-full-screen { border-radius: 0 !important; }
+
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
