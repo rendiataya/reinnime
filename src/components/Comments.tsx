@@ -3,7 +3,7 @@ import Link from "next/link";
 import { ChevronDown, Gift, Heart, MessageCircle, Send, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { addCommentAction, claimGiftAction, deleteCommentAction, toggleCommentLikeAction } from "@/lib/actions";
+import { addCommentAction, claimGiftAction, deleteCommentAction, getCommentsAction, toggleCommentLikeAction } from "@/lib/actions";
 import type { Banner, Comment, Tag } from "@/lib/db";
 import type { PublicMe } from "@/lib/me";
 import { untilText } from "@/lib/perms";
@@ -276,6 +276,19 @@ export default function Comments({
   const [list, setList] = useState(initial);
   // live refresh: take the server's latest comments (open threads / drafts are separate state)
   useEffect(() => setList(initial), [initial]);
+  // pull the latest comments straight from the server: right after posting, and every
+  // 15s while the tab is visible (so other people's comments show up without a reload)
+  const pull = async () => {
+    const fresh = await getCommentsAction(target).catch(() => null);
+    if (fresh) setList(fresh);
+  };
+  useEffect(() => {
+    const id = setInterval(() => { if (document.visibilityState === "visible") pull(); }, 15000);
+    const onVis = () => { if (document.visibilityState === "visible") pull(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", onVis); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
   const [replying, setReplying] = useState<{ threadId: string; to: Comment } | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [, start] = useTransition();
@@ -323,6 +336,7 @@ export default function Comments({
               const r = await addCommentAction(target, t, undefined, gift || undefined);
               if (!r.ok) return r.error;
               setList((l) => [r.comment, ...l]);
+              pull();
               return null;
             }}
           />
@@ -372,6 +386,7 @@ export default function Comments({
                         const r = await addCommentAction(target, t, replying.to.id, gift || undefined);
                         if (!r.ok) return r.error;
                         setList((l) => l.map((x) => (x.id === c.id ? { ...x, replies: [...x.replies, r.comment] } : x)));
+                        pull();
                         setOpen((s) => new Set(s).add(c.id));
                         setReplying(null);
                         return null;

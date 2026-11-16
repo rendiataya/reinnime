@@ -59,7 +59,7 @@ export default async function AnimePage({ params, searchParams }: P) {
   if (!a) {
     // not on Samehadaku (or it's down) → try the fallback source by title
     const src = sourceOf(slug);
-    const title = slug.replace(/^o[dp]--/, "").replace(/-(sub|subtitle)-indo(nesia)?$/i, "").replace(/-/g, " ");
+    const title = slug.replace(/^(od|op|yl)--/, "").replace(/~e~.*$/, "").replace(/~/g, "").replace(/-(sub|subtitle)-indo(nesia)?$/i, "").replace(/-/g, " ");
     const alt = src === "op" ? null : await findAltAnime(title, src).catch(() => null);
     if (alt) redirect(`/anime/${alt.slug}`);
     notFound();

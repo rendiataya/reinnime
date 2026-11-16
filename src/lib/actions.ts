@@ -471,3 +471,11 @@ export async function updateProfileAction(data: { name?: string; image?: string 
   await changed("/", "layout");
   return { ok: true };
 }
+
+/** Latest comments for a page (polled by the comment section so new ones appear live). */
+export async function getCommentsAction(target: string) {
+  if (!okTarget(target)) return null;
+  const { getMe } = await import("@/lib/me");
+  const me = await getMe().catch(() => null);
+  return store.getComments(target, me?.uid);
+}

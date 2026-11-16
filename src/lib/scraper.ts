@@ -418,6 +418,7 @@ export async function getBatchList(page = 1): Promise<Paged<Card>> {
 }
 
 export async function getAnime(slug: string): Promise<AnimeDetail | null> {
+  if (slug.startsWith(YLP)) return ylAnime(slug.slice(YLP.length));
   if (slug.startsWith(OPP)) return opAnime(slug.slice(OPP.length));
   if (isAlt(slug)) return odAnime(slug.slice(ALT.length));
   const $ = await load(`/anime/${encodeURIComponent(cleanSlug(slug))}/`, 900);
@@ -500,6 +501,7 @@ function parseDownloads($: $T): DownloadGroup[] {
 }
 
 export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
+  if (slug.startsWith(YLP)) return ylEpisode(slug.slice(YLP.length));
   if (slug.startsWith(OPP)) return opEpisode(slug.slice(OPP.length));
   if (isAlt(slug)) return odEpisode(slug.slice(ALT.length));
   const $ = await load(`/${encodeURIComponent(cleanSlug(slug))}/`, 1800);
@@ -560,7 +562,7 @@ export const GENRES: { slug: string; name: string }[] = [
  * ===================================================================================== */
 export const ALT = "od--";
 /** Any fallback-source slug (OtakuDesu "od--" or Oploverz "op--"). */
-export const isAlt = (slug: string) => slug.startsWith(ALT) || slug.startsWith("op--");
+export const isAlt = (slug: string) => /^(od|op|yl)--/.test(slug);
 const OD = (process.env.OTAKUDESU_BASE || "https://otakudesu.blog").replace(/\/$/, "");
 const odSlug = (href = "") => slugOf(href);
 const odTitle = (s: string) => clean(s).replace(/\s*\(Episode[^)]*\)/i, "").replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
@@ -790,12 +792,13 @@ function similarity(a: string, b: string) {
   return hit / Math.max(A.size, B.size);
 }
 
-/* ---------- source chain: Samehadaku → OtakuDesu → Oploverz ---------- */
-export type SourceId = "sh" | "od" | "op";
-const CHAIN: SourceId[] = ["sh", "od", "op"];
-export const sourceOf = (slug: string): SourceId => (slug.startsWith(ALT) ? "od" : slug.startsWith(OPP) ? "op" : "sh");
-const altSearchFn: Record<Exclude<SourceId, "sh">, (q: string) => Promise<Card[]>> = { od: odSearch, op: opSearch };
+/* ---------- source chain: Samehadaku → YLnime → OtakuDesu → Oploverz ---------- */
+export type SourceId = "sh" | "yl" | "od" | "op";
+const CHAIN: SourceId[] = ["sh", "yl", "od", "op"];
+export const sourceOf = (slug: string): SourceId => (slug.startsWith(YLP) ? "yl" : slug.startsWith(ALT) ? "od" : slug.startsWith(OPP) ? "op" : "sh");
+const altSearchFn: Record<Exclude<SourceId, "sh">, (q: string) => Promise<Card[]>> = { yl: ylSearch, od: odSearch, op: opSearch };
 const altAnimeFn: Record<Exclude<SourceId, "sh">, (slug: string) => Promise<AnimeDetail | null>> = {
+  yl: (s) => ylAnime(s.slice(YLP.length)),
   od: (s) => odAnime(s.slice(ALT.length)),
   op: (s) => opAnime(s.slice(OPP.length)),
 };
@@ -828,9 +831,9 @@ export async function findAltAnime(title: string, after: SourceId = "sh"): Promi
 
 /** Search every fallback source and merge (deduplicated by title). */
 export async function altSearch(q: string): Promise<Card[]> {
-  const [od, op] = await Promise.all([odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
+  const [yl, od, op] = await Promise.all([ylSearch(q).catch(() => []), odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
   const seen = new Set<string>();
-  const merged = [...od, ...op].filter((c) => {
+  const merged = [...yl, ...od, ...op].filter((c) => {
     const k = norm(c.title);
     if (seen.has(k) || !c.image) return false;
     seen.add(k);
@@ -978,6 +981,146 @@ async function opEpisode(slug: string): Promise<EpisodeDetail | null> {
     next: next ? OPP + next : undefined,
     servers,
     downloads: [],
+  };
+}
+
+/* =====================================================================================
+ * Second source: YLnime (PHP site, query-string URLs). Its episode pages embed a plain
+ * `const streams = [...]` list of direct MP4 files per resolution. Slugs:
+ *   series  → "yl--<series>"                 ("/" in their ids is stored as "~")
+ *   episode → "yl--<series>~e~<episode>"
+ * ===================================================================================== */
+export const YLP = "yl--";
+const YLB = (process.env.YLNIME_BASE || "https://ylnime.com").replace(/\/$/, "");
+const ylEnc = (s: string) => cleanSlug(s).replace(/\//g, "~");
+const ylDec = (s: string) => s.replace(/~/g, "/");
+const ylSep = "~e~";
+/** Pull series / episode ids out of a "?series=…&episode=…" href. */
+function ylParams(href?: string) {
+  if (!href) return null;
+  const q = new URLSearchParams((href.split("?")[1] || "").replace(/&amp;/g, "&"));
+  const series = q.get("series");
+  return series ? { series, episode: q.get("episode") || undefined } : null;
+}
+const ylUrl = (series: string, episode?: string, reso?: string) =>
+  `${YLB}/?series=${encodeURIComponent(series)}` + (episode ? `&episode=${encodeURIComponent(episode)}` : "") + (reso ? `&reso=${reso}` : "");
+
+export async function ylSearch(query: string): Promise<Card[]> {
+  const $ = await load(`${YLB}/?search=${encodeURIComponent(query)}`, 1800).catch(() => null);
+  if (!$) return [];
+  return $(".card")
+    .map((_, card) => {
+      const p = ylParams($(card).find("a[href*='series=']").first().attr("href"));
+      const title = clean($(card).find(".card-title").first().text());
+      if (!p || p.episode || !title) return null;
+      const c: Card = {
+        slug: YLP + ylEnc(p.series),
+        kind: "anime",
+        title,
+        image: $(card).find("img").first().attr("src") || "",
+        score: clean($(card).find(".fa-star").parent().text()) || undefined,
+        status: clean($(card).find(".bg-danger, .bg-success").first().text()) || undefined,
+      };
+      return c;
+    })
+    .get()
+    .filter((c): c is Card => !!c && !c.image.includes("no-cover"));
+}
+
+async function ylAnime(id: string): Promise<AnimeDetail | null> {
+  const series = ylDec(id);
+  const $ = await load(ylUrl(series), 900).catch(() => null);
+  if (!$) return null;
+  const episodes: Episode[] = $("a.list-group-item[href*='episode=']")
+    .map((_, a) => {
+      const p = ylParams($(a).attr("href"));
+      if (!p?.episode) return null;
+      const label = clean($(a).find("span").first().text());
+      return {
+        slug: YLP + ylEnc(series) + ylSep + ylEnc(p.episode),
+        title: label,
+        number: label.match(/Episode\s*([\d.]+)/i)?.[1] || label.match(/[\d.]+/)?.[0] || "",
+        date: clean($(a).find("small").first().text()),
+      };
+    })
+    .get()
+    .filter((e, i, all): e is Episode => !!e && all.findIndex((x) => x?.slug === e.slug) === i);
+  const title = clean($("h1").first().text());
+  if (!title || !episodes.length) return null;
+  const head = $("h1").first().parent();
+  const status = clean(head.find(".text-success, .text-warning").first().text());
+  const type = clean(head.find(".border.rounded").first().text());
+  return {
+    slug: YLP + id,
+    title,
+    image: head.closest(".row").find("img").first().attr("src") || $("img.img-fluid").first().attr("src") || "",
+    synopsis: clean(head.find("p").first().text()),
+    score: "",
+    genres: head.find("a[href*='search=']").map((_, a) => {
+      const name = clean($(a).text()).replace(/,$/, "");
+      return { slug: name.toLowerCase().replace(/\s+/g, "-"), name };
+    }).get(),
+    info: [
+      status && { label: "Status", value: status },
+      type && { label: "Tipe", value: type },
+    ].filter((x): x is { label: string; value: string } => !!x),
+    episodes,
+  };
+}
+
+type YlStream = { reso: string; link: string };
+function ylStreams(html: string): YlStream[] {
+  const raw = html.match(/const\s+streams\s*=\s*(\[[\s\S]*?\]);/)?.[1];
+  if (!raw) return [];
+  try {
+    return (JSON.parse(raw) as YlStream[]).filter((s) => typeof s?.link === "string" && /^https:\/\//.test(s.link));
+  } catch {
+    return [];
+  }
+}
+
+async function ylEpisode(id: string): Promise<EpisodeDetail | null> {
+  const i = id.indexOf(ylSep);
+  if (i < 0) return null;
+  const series = ylDec(id.slice(0, i));
+  const episode = ylDec(id.slice(i + ylSep.length));
+  // the default page has 720p; the others are separate pages (?reso=…)
+  const pages = await Promise.all(
+    [undefined, "360p", "480p", "1080p"].map((r) => load(ylUrl(series, episode, r), 1800).catch(() => null)),
+  );
+  const $ = pages[0];
+  if (!$) return null;
+  const seen = new Set<string>();
+  const servers: EpisodeDetail["servers"] = [];
+  for (const p of pages) {
+    if (!p) continue;
+    for (const s of ylStreams(p.html())) {
+      if (/\.m3u8/i.test(s.link)) continue; // the player only does plain MP4 / iframes
+      const url = s.link.replace(/\?download$/, ""); // Pixeldrain: stream instead of forcing a download
+      if (seen.has(url)) continue;
+      seen.add(url);
+      const host = url.includes("pixeldrain") ? "Pixeldrain" : new URL(url).hostname.split(".").slice(-2, -1)[0] || "YL";
+      servers.push({ name: `${host[0].toUpperCase()}${host.slice(1)} ${s.reso}`, url, resolution: resolutionOf(s.reso), kind: "mp4" });
+    }
+  }
+  const nav = (sel: string) => {
+    const p = ylParams($(sel).attr("href"));
+    return p?.episode ? YLP + ylEnc(p.series) + ylSep + ylEnc(p.episode) : undefined;
+  };
+  const title = clean($("title").text()).replace(/^Nonton\s+/i, "").replace(/\s+Sub Indo[\s\S]*$/i, "");
+  // direct files double as downloads
+  const byReso = new Map<string, { host: string; url: string }[]>();
+  servers.forEach((s) => byReso.set(s.resolution, [...(byReso.get(s.resolution) || []), { host: s.name.split(" ")[0], url: s.url }]));
+  return {
+    slug: YLP + id,
+    title: title || episode,
+    animeSlug: YLP + ylEnc(series),
+    prev: nav("#ylBtnPrev"),
+    next: nav("#ylBtnNext"),
+    servers,
+    downloads: byReso.size
+      ? [{ format: "MP4", qualities: [...byReso.entries()].sort(([a], [b]) => parseInt(a) - parseInt(b)).map(([quality, links]) => ({ quality, links })) }]
+      : [],
   };
 }
 
