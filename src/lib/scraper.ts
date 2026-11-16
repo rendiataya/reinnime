@@ -75,6 +75,108 @@ function httpGet(url: string, redirects = 3, timeout = 15000): Promise<{ status:
   });
 }
 
+/** Where a short-link redirects to (one hop, body not downloaded). Cached for a day. */
+const resolveRedirect = (url: string) =>
+  unstable_cache(
+    () =>
+      new Promise<string | null>((resolve) => {
+        const req = https.get(url, { headers: { "User-Agent": UA }, timeout: 8000 }, (res) => {
+          res.resume();
+          const loc = res.headers.location;
+          resolve(res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && loc ? new URL(loc, url).toString() : null);
+        });
+        req.on("timeout", () => req.destroy());
+        req.on("error", () => resolve(null));
+      }),
+    ["redirect", url],
+    { revalidate: 86400 },
+  )();
+
+/** mega.nz/file/<id>#<key> (or the old #!id!key form) → official embeddable player URL. */
+function megaEmbed(u = ""): string | null {
+  const m = u.match(/mega\.(?:nz|co\.nz)\/(?:file|embed)\/([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)/i) || u.match(/mega\.(?:nz|co\.nz)\/#!([A-Za-z0-9_-]+)!([A-Za-z0-9_-]+)/i);
+  return m ? `https://mega.nz/embed/${m[1]}#${m[2]}` : null;
+}
+
+/**
+ * Is a public Mega file still available? Mega's public API answers {a:"g"} with an object
+ * for live files and a negative error code for removed ones. Cached 6 hours.
+ */
+const megaAlive = (id: string) =>
+  unstable_cache(
+    async () => {
+      try {
+        const r = await fetch(`https://g.api.mega.co.nz/cs?id=${Date.now() % 1e9}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify([{ a: "g", p: id }]),
+          signal: AbortSignal.timeout(8000),
+          cache: "no-store",
+        });
+        const j = (await r.json()) as unknown[];
+        return !(Array.isArray(j) && typeof j[0] === "number" && j[0] < 0);
+      } catch {
+        return true; // unknown → don't hide it
+      }
+    },
+    ["mega-alive", id],
+    { revalidate: 6 * 3600 },
+  )();
+
+/**
+ * Player servers from Mega download links (one per resolution), via Mega's official embed.
+ * Used for OtakuDesu episodes whose own player is missing or broken (mostly older series).
+ */
+async function megaServers(groups: DownloadGroup[]): Promise<EpisodeDetail["servers"]> {
+  const out: EpisodeDetail["servers"] = [];
+  const seen = new Set<string>();
+  await Promise.all(
+    groups.flatMap((g) =>
+      /mkv|x265/i.test(g.format) ? [] : g.qualities.map(async (q) => {
+        const res = q.quality.match(/(\d{3,4})p/i)?.[1];
+        const link = q.links.find((l) => /mega/i.test(l.host) || megaEmbed(l.url));
+        if (!res || !link || seen.has(res)) return;
+        seen.add(res);
+        const target = megaEmbed(link.url) ? link.url : await resolveRedirect(link.url).catch(() => null);
+        const embed = megaEmbed(target || "");
+        const id = embed?.match(/embed\/([^#]+)/)?.[1];
+        // skip files Mega has already removed ("File no longer accessible")
+        if (embed && id && (await megaAlive(id))) out.push({ name: `Mega ${res}p`, url: embed, resolution: `${res}p`, kind: "iframe" });
+      }),
+    ),
+  );
+  return out;
+}
+
+const pixeldrainId = (u = "") => u.match(/pixeldrain\.(?:com|net)\/(?:u|api\/file|l)\/([A-Za-z0-9]{6,})/i)?.[1];
+
+/**
+ * Extra direct-video servers built from the episode's Pixeldrain download links (MP4 only):
+ * pixeldrain.com/api/file/<id> is a plain video file the native <video> player can stream,
+ * one server per resolution. Short links (OtakuDesu's link.desustream.com) are resolved first.
+ */
+async function pixeldrainServers(groups: DownloadGroup[]): Promise<EpisodeDetail["servers"]> {
+  const out: EpisodeDetail["servers"] = [];
+  const jobs: Promise<void>[] = [];
+  for (const g of groups) {
+    if (!/mp4/i.test(g.format)) continue; // browsers can't reliably play MKV/x265
+    for (const q of g.qualities) {
+      const res = q.quality.match(/(\d{3,4})p/i)?.[1];
+      const link = q.links.find((l) => /pixel|pdrain/i.test(l.host) || pixeldrainId(l.url));
+      if (!res || !link) continue;
+      jobs.push(
+        (async () => {
+          const target = pixeldrainId(link.url) ? link.url : await resolveRedirect(link.url).catch(() => null);
+          const id = pixeldrainId(target || "");
+          if (id) out.push({ name: `Pixeldrain ${res}p`, url: `https://pixeldrain.com/api/file/${id}`, resolution: `${res}p`, kind: "mp4" });
+        })(),
+      );
+    }
+  }
+  await Promise.all(jobs);
+  return out;
+}
+
 const fetchHtml = (url: string, revalidate: number) =>
   unstable_cache(
     async () => {
@@ -167,6 +269,8 @@ export const isEmbedAlive = (url: string) =>
         const r = await httpGet(url, 3, 5000);
         if (r.status === 404 || r.status === 410) return false;
         if (r.status >= 500) return false;
+        // stub pages (e.g. OtakuDesu's broken "Test Otakudesu - 360p" player) have no player at all
+        if (r.body.length < 600 && !/<(video|iframe|script|object|embed)\b/i.test(r.body)) return false;
         return !DEAD_RE.test(r.body.slice(0, 20000));
       } catch {
         return true;
@@ -407,6 +511,7 @@ export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
     const src = $("#pembed iframe").attr("src");
     if (src) servers.push({ name: "Default", url: src, resolution: "Auto" });
   }
+  const downloads = parseDownloads($);
   const navHref = (sel: string) => {
     const a = $(sel).find("a").not(".nonex").first();
     const h = a.attr("href");
@@ -418,8 +523,9 @@ export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
     animeSlug: navHref(".nvs.nvsc"),
     prev: navHref(".nvs:not(.nvsc):not(.rght)"),
     next: navHref(".nvs.rght"),
-    servers,
-    downloads: parseDownloads($),
+    // embeds first (source order), then direct Pixeldrain MP4s as reliable backups
+    servers: [...servers, ...(await pixeldrainServers(downloads).catch(() => []))],
+    downloads,
   };
 }
 
@@ -552,17 +658,66 @@ async function odEpisode(slug: string): Promise<EpisodeDetail | null> {
     animeSlug: nav(/all episodes|semua/i),
     prev: nav(/prev/i),
     next: nav(/next/i),
-    servers,
+    // direct videos first (most reliable on OtakuDesu), embed iframe last
+    servers: [
+      ...servers.filter((s) => s.kind === "mp4"),
+      ...(await pixeldrainServers([...groups.values()]).catch(() => [])),
+      ...(await megaServers([...groups.values()]).catch(() => [])),
+      ...servers.filter((s) => s.kind !== "mp4"),
+    ],
     downloads: [...groups.values()],
   };
 }
 
+export type OngoingItem = { slug: string; title: string; image: string; episode?: string; day: string; date?: string };
+
+/**
+ * OtakuDesu's "ongoing" list: every airing series with its weekly release day, latest
+ * episode and cover — used for the schedule, so it only lists anime that are on the site.
+ */
+export async function odOngoing(): Promise<OngoingItem[]> {
+  const out: OngoingItem[] = [];
+  for (let page = 1; page <= 6; page++) {
+    const $ = await load(`${OD}/ongoing-anime/${page > 1 ? `page/${page}/` : ""}`, 3 * 3600).catch(() => null);
+    if (!$) break;
+    const items = $(".venz ul li");
+    if (!items.length) break;
+    items.each((_, li) => {
+      const a = $(li).find(".thumb a, a").first();
+      const slug = odSlug(a.attr("href"));
+      if (!slug) return;
+      out.push({
+        slug: ALT + slug,
+        title: odTitle($(li).find(".jdlflm").first().text() || a.attr("title") || ""),
+        image: $(li).find("img").first().attr("src") || "",
+        episode: clean($(li).find(".epz").first().text()).replace(/^Episode\s*/i, "") || undefined,
+        day: clean($(li).find(".epztipe").first().text()),
+        date: clean($(li).find(".newnime").first().text()) || undefined,
+      });
+    });
+    if (!$(".pagination .next, a.next.page-numbers").length) break;
+  }
+  return out.filter((x, i) => x.title && out.findIndex((y) => y.slug === x.slug) === i);
+}
+
 /** Read the plain video URL from an OtakuDesu "desustream" player page (public page, GET). */
-async function odDirectVideo(embedUrl: string): Promise<string | null> {
-  if (!/desustream\./i.test(embedUrl)) return null;
-  const $ = await load(embedUrl, 3600);
-  const m = $?.html().match(/videoURL\s*=\s*["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i);
-  return m?.[1] || null;
+async function odDirectVideo(embedUrl: string, depth = 0): Promise<string | null> {
+  if (!/desustream\.|desudrive|odcloud/i.test(embedUrl)) return null;
+  const $ = await load(embedUrl, 3600).catch(() => null);
+  if (!$) return null;
+  const html = $.html();
+  // any plain video file referenced by the player page (videoURL = "…", <source src>, file: "…")
+  const direct =
+    html.match(/videoURL\s*=\s*["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i)?.[1] ||
+    $("video source[src], video[src]").map((_, el) => $(el).attr("src")).get().find((s) => /^https?:\/\/.+\.mp4/i.test(s || "")) ||
+    html.match(/["'](https?:\/\/[^"'\s]+\.mp4(?:\?[^"'\s]*)?)["']/i)?.[1];
+  if (direct) return direct.replace(/\\\//g, "/");
+  // one level of nested player pages (the "new" desustream players wrap another page)
+  if (depth < 1) {
+    const inner = $("iframe[src]").map((_, el) => $(el).attr("src")).get().find((s) => /^https?:\/\//i.test(s || ""));
+    if (inner) return odDirectVideo(new URL(inner, embedUrl).toString(), depth + 1);
+  }
+  return null;
 }
 
 /* ---------- matching a Samehadaku title/episode to the fallback source ---------- */

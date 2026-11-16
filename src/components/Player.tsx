@@ -39,6 +39,17 @@ async function toggleFullscreen(el: HTMLElement | null) {
 }
 
 const LOAD_TIMEOUT = 12000;
+
+function Unavailable() {
+  return (
+    <div className="surface-2 grid aspect-video place-items-center rounded-2xl p-6 text-center">
+      <div>
+        <p className="font-bold">Streaming episode ini sedang tidak tersedia</p>
+        <p className="muted mt-1 text-sm">Semua server video untuk episode ini sudah tidak aktif. Coba gunakan tombol Download di bawah.</p>
+      </div>
+    </div>
+  );
+}
 const rank = (r: string) => (r === "Auto" ? 0 : parseInt(r)) || 0;
 
 /**
@@ -68,6 +79,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState(false);
   const [dead, setDead] = useState<Set<string>>(new Set());
+  const [exhausted, setExhausted] = useState(false); // every server failed and there's nowhere else to go
   const failed = useRef(new Set<string>());
 
   const current = res ? byRes.get(res)?.[idx] : undefined;
@@ -94,7 +106,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
       router.replace(altHref);
       return;
     }
-    setNotice("Semua server gagal dimuat. Coba muat ulang halaman nanti.");
+    setExhausted(true);
   };
 
   // background health check — runs after the player is already on screen
@@ -155,7 +167,8 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
   }, []);
 
   if (!resolutions.length || !current)
-    return <div className="surface-2 muted grid aspect-video place-items-center rounded-2xl">Video belum tersedia.</div>;
+    return <Unavailable />;
+  if (exhausted) return <Unavailable />;
 
   const live = (r: string) => (byRes.get(r) || []).filter((s) => !dead.has(s.url));
   const pick = (r: string) => {

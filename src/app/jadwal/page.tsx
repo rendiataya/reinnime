@@ -23,7 +23,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
     <>
       <SectionTitle title="Jadwal Rilis" />
       <p className="muted -mt-2 mb-4 flex items-center gap-1.5 text-xs">
-        <CalendarDays size={14} /> Jam tayang di Jepang, dikonversi ke WIB. Episode sub Indo biasanya tersedia beberapa jam setelahnya.
+        <CalendarDays size={14} /> Anime yang sedang tayang di ReinNime, dikelompokkan berdasarkan hari rilis episode sub Indo-nya.
       </p>
       <div className="no-scrollbar h-scroll -mx-4 mb-5 flex gap-2 px-4 md:mx-0 md:px-0">
         {ORDER.map((d) => (
