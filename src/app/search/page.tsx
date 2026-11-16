@@ -36,8 +36,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const data = await search(q, page).catch(() => ({ items: [], page, hasNext: false }));
   // Samehadaku empty or down → also look on the fallback source (OtakuDesu)
   const alt = page === 1 && data.items.length < 3 ? await altSearch(q).catch(() => []) : [];
-  const seen = new Set(data.items.map((c) => c.title.toLowerCase()));
-  const extra = alt.filter((c) => !seen.has(c.title.toLowerCase()));
+  // compare titles ignoring symbols/spaces ("Yuru Camp△ Season 3" = "Yuru Camp Season 3")
+  const key = (t: string) => t.toLowerCase().replace(/\b(sub(title)?\s*indo(nesia)?)\b/g, "").replace(/[^a-z0-9]+/g, "");
+  const seen = new Set(data.items.map((c) => key(c.title)));
+  const extra = alt.filter((c) => !seen.has(key(c.title)));
   // fallback results are merged in silently — users just see one list
   const items = await withLikes([...data.items, ...extra]);
   return (
