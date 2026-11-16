@@ -543,9 +543,16 @@ async function odEpisode(slug: string): Promise<EpisodeDetail | null> {
 
 /* ---------- matching a Samehadaku title/episode to the fallback source ---------- */
 const norm = (s: string) =>
-  s.toLowerCase().replace(/\b(sub(title)?\s*indo(nesia)?|season|part|the|movie)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+  s.toLowerCase()
+    .replace(/\bs(\d+)\b/g, " $1 ") // "s2" → "2"
+    .replace(/\b(\d+)(st|nd|rd|th)\s+season\b/g, " $1 ") // "2nd season" → "2"
+    .replace(/\b(sub(title)?\s*indo(nesia)?|season|part|the|movie)\b/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 
 function similarity(a: string, b: string) {
+  // "ao ashi 2" vs "aoashi 2": same once spaces are ignored
+  if (norm(a).replace(/ /g, "") === norm(b).replace(/ /g, "")) return 1;
   const A = new Set(norm(a).split(" ").filter(Boolean));
   const B = new Set(norm(b).split(" ").filter(Boolean));
   if (!A.size || !B.size) return 0;
@@ -556,9 +563,12 @@ function similarity(a: string, b: string) {
 
 /** Best OtakuDesu series for a title (≥ 60% word overlap), or null. */
 export async function findAltAnime(title: string): Promise<Card | null> {
-  const q = norm(title).split(" ").slice(0, 5).join(" ");
-  if (!q) return null;
-  const results = await odSearch(q);
+  const words = norm(title).split(" ").filter((w) => !/^\d+$/.test(w)).slice(0, 5);
+  if (!words.length) return null;
+  // try the spaced and the joined form ("ao ashi" / "aoashi"), keep unique results
+  const queries = [...new Set([words.join(" "), words.join("")])];
+  const all = (await Promise.all(queries.map((q) => odSearch(q).catch(() => [])))).flat();
+  const results = all.filter((c, i) => all.findIndex((x) => x.slug === c.slug) === i);
   let best: Card | null = null;
   let score = 0;
   for (const c of results) {
