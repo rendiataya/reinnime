@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { odSearch, search, GENRES } from "@/lib/scraper";
+import { altSearch, search, GENRES } from "@/lib/scraper";
 import { CardGrid } from "@/components/AnimeCard";
 import { withLikes } from "@/lib/withLikes";
 import Pager from "@/components/Pager";
@@ -35,7 +35,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   const data = await search(q, page).catch(() => ({ items: [], page, hasNext: false }));
   // Samehadaku empty or down → also look on the fallback source (OtakuDesu)
-  const alt = page === 1 && data.items.length < 3 ? await odSearch(q).catch(() => []) : [];
+  const alt = page === 1 && data.items.length < 3 ? await altSearch(q).catch(() => []) : [];
   const seen = new Set(data.items.map((c) => c.title.toLowerCase()));
   const extra = alt.filter((c) => !seen.has(c.title.toLowerCase()));
   // fallback results are merged in silently — users just see one list

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
-import { cleanSlug, episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, type Episode } from "@/lib/scraper";
+import { cleanSlug, episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, sourceOf, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import {
   DONE_RATIO, EP_SECONDS, getAnimeProgress, getCatalog, getComments, getHistoryEntry, getLikes, inWatchlist, isFavorite,
@@ -58,7 +58,9 @@ export default async function AnimePage({ params, searchParams }: P) {
   const [a, me] = await Promise.all([getAnime(slug).catch(() => null), getMe()]);
   if (!a) {
     // not on Samehadaku (or it's down) → try the fallback source by title
-    const alt = isAlt(slug) ? null : await findAltAnime(slug.replace(/-/g, " ")).catch(() => null);
+    const src = sourceOf(slug);
+    const title = slug.replace(/^o[dp]--/, "").replace(/-(sub|subtitle)-indo(nesia)?$/i, "").replace(/-/g, " ");
+    const alt = src === "op" ? null : await findAltAnime(title, src).catch(() => null);
     if (alt) redirect(`/anime/${alt.slug}`);
     notFound();
   }

@@ -416,6 +416,7 @@ export async function getBatchList(page = 1): Promise<Paged<Card>> {
 }
 
 export async function getAnime(slug: string): Promise<AnimeDetail | null> {
+  if (slug.startsWith(OPP)) return opAnime(slug.slice(OPP.length));
   if (isAlt(slug)) return odAnime(slug.slice(ALT.length));
   const $ = await load(`/anime/${encodeURIComponent(cleanSlug(slug))}/`, 900);
   if (!$) return null;
@@ -497,6 +498,7 @@ function parseDownloads($: $T): DownloadGroup[] {
 }
 
 export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
+  if (slug.startsWith(OPP)) return opEpisode(slug.slice(OPP.length));
   if (isAlt(slug)) return odEpisode(slug.slice(ALT.length));
   const $ = await load(`/${encodeURIComponent(cleanSlug(slug))}/`, 1800);
   if (!$) return null;
@@ -555,7 +557,8 @@ export const GENRES: { slug: string; name: string }[] = [
  * unchanged: /anime/od--1piece-sub-indo, /watch/od--wpoiec-episode-1180-sub-indo.
  * ===================================================================================== */
 export const ALT = "od--";
-export const isAlt = (slug: string) => slug.startsWith(ALT);
+/** Any fallback-source slug (OtakuDesu "od--" or Oploverz "op--"). */
+export const isAlt = (slug: string) => slug.startsWith(ALT) || slug.startsWith("op--");
 const OD = (process.env.OTAKUDESU_BASE || "https://otakudesu.blog").replace(/\/$/, "");
 const odSlug = (href = "") => slugOf(href);
 const odTitle = (s: string) => clean(s).replace(/\s*\(Episode[^)]*\)/i, "").replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
@@ -740,13 +743,23 @@ function similarity(a: string, b: string) {
   return hit / Math.max(A.size, B.size);
 }
 
-/** Best OtakuDesu series for a title (≥ 60% word overlap), or null. */
-export async function findAltAnime(title: string): Promise<Card | null> {
+/* ---------- source chain: Samehadaku → OtakuDesu → Oploverz ---------- */
+export type SourceId = "sh" | "od" | "op";
+const CHAIN: SourceId[] = ["sh", "od", "op"];
+export const sourceOf = (slug: string): SourceId => (slug.startsWith(ALT) ? "od" : slug.startsWith(OPP) ? "op" : "sh");
+const altSearchFn: Record<Exclude<SourceId, "sh">, (q: string) => Promise<Card[]>> = { od: odSearch, op: opSearch };
+const altAnimeFn: Record<Exclude<SourceId, "sh">, (slug: string) => Promise<AnimeDetail | null>> = {
+  od: (s) => odAnime(s.slice(ALT.length)),
+  op: (s) => opAnime(s.slice(OPP.length)),
+};
+
+/** Best series for a title on one fallback source (≥ 60% word overlap), or null. */
+async function findOn(src: Exclude<SourceId, "sh">, title: string): Promise<Card | null> {
   const words = norm(title).split(" ").filter((w) => !/^\d+$/.test(w)).slice(0, 5);
   if (!words.length) return null;
   // try the spaced and the joined form ("ao ashi" / "aoashi"), keep unique results
   const queries = [...new Set([words.join(" "), words.join("")])];
-  const all = (await Promise.all(queries.map((q) => odSearch(q).catch(() => [])))).flat();
+  const all = (await Promise.all(queries.map((q) => altSearchFn[src](q).catch(() => [])))).flat();
   const results = all.filter((c, i) => all.findIndex((x) => x.slug === c.slug) === i);
   let best: Card | null = null;
   let score = 0;
@@ -755,6 +768,27 @@ export async function findAltAnime(title: string): Promise<Card | null> {
     if (s > score) { score = s; best = c; }
   }
   return score >= 0.6 ? best : null;
+}
+
+/** Best series on the fallback sources after `after` in the chain (OtakuDesu, then Oploverz). */
+export async function findAltAnime(title: string, after: SourceId = "sh"): Promise<Card | null> {
+  for (const src of CHAIN.slice(CHAIN.indexOf(after) + 1) as Exclude<SourceId, "sh">[]) {
+    const hit = await findOn(src, title).catch(() => null);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Search every fallback source and merge (deduplicated by title). */
+export async function altSearch(q: string): Promise<Card[]> {
+  const [od, op] = await Promise.all([odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
+  const seen = new Set<string>();
+  return [...od, ...op].filter((c) => {
+    const k = norm(c.title);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 /**
@@ -779,14 +813,122 @@ export async function findOnSite(titles: string[]): Promise<string | null> {
   return null;
 }
 
-/** The fallback episode (od-- slug) matching a title + episode number, or null. */
-export async function findAltEpisode(animeTitle: string, epNumber: string): Promise<string | null> {
-  const alt = await findAltAnime(animeTitle);
-  if (!alt) return null;
-  const a = await odAnime(alt.slug.slice(ALT.length));
+/**
+ * The same episode on the next source(s) in the chain after `after`, or null.
+ * e.g. Samehadaku episode → OtakuDesu → Oploverz.
+ */
+export async function findAltEpisode(animeTitle: string, epNumber: string, after: SourceId = "sh"): Promise<string | null> {
   const n = Number(epNumber);
-  const ep = a?.episodes.find((e) => Number(e.number) === n);
-  return ep?.slug || null;
+  for (const src of CHAIN.slice(CHAIN.indexOf(after) + 1) as Exclude<SourceId, "sh">[]) {
+    const series = await findOn(src, animeTitle).catch(() => null);
+    if (!series) continue;
+    const a = await altAnimeFn[src](series.slug).catch(() => null);
+    const ep = a?.episodes.find((e) => Number(e.number) === n);
+    if (ep) return ep.slug;
+  }
+  return null;
+}
+
+/* =====================================================================================
+ * Third source: Oploverz (Indonesian subs, WordPress "AnimeStream" theme). Public pages
+ * only. Slugs are namespaced with "op--".
+ * ===================================================================================== */
+export const OPP = "op--";
+const OPB = (process.env.OPLOVERZ_BASE || "https://oploverz.ch").replace(/\/$/, "");
+const opTitle = (s: string) => clean(s).replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
+
+export async function opSearch(query: string): Promise<Card[]> {
+  const $ = await load(`${OPB}/?s=${encodeURIComponent(query)}`, 1800).catch(() => null);
+  if (!$) return [];
+  return $(".listupd article .bsx a")
+    .map((_, a) => {
+      const href = $(a).attr("href") || "";
+      if (!href.includes("/series/")) return null;
+      const card: Card = {
+        slug: OPP + slugOf(href),
+        kind: "anime",
+        title: opTitle($(a).attr("title") || $(a).find(".tt").text()),
+        image: $(a).find("img").attr("src") || "",
+        type: clean($(a).find(".typez").text()) || undefined,
+        status: clean($(a).find(".epx").text()) || undefined,
+      };
+      return card;
+    })
+    .get()
+    .filter((c): c is Card => !!c && c.slug !== OPP);
+}
+
+async function opAnime(slug: string): Promise<AnimeDetail | null> {
+  const $ = await load(`${OPB}/series/${encodeURIComponent(cleanSlug(slug))}/`, 900).catch(() => null);
+  if (!$ || !$(".eplister").length) return null;
+  const info = $(".info-content .spe span")
+    .map((_, s) => {
+      const t = clean($(s).text());
+      const i = t.indexOf(":");
+      return i > 0 ? { label: t.slice(0, i).trim(), value: t.slice(i + 1).trim() } : null;
+    })
+    .get()
+    .filter((x): x is { label: string; value: string } => !!x && !/posted by|updated on/i.test(x.label));
+  const episodes: Episode[] = $(".eplister ul li")
+    .map((_, li) => {
+      const a = $(li).find("a").first();
+      return {
+        slug: OPP + slugOf(a.attr("href")),
+        title: opTitle($(li).find(".epl-title").text()),
+        number: clean($(li).find(".epl-num").text()).match(/[\d.]+/)?.[0] || "",
+        date: clean($(li).find(".epl-date").text()),
+      };
+    })
+    .get()
+    .filter((e) => e.slug !== OPP);
+  return {
+    slug: OPP + slug,
+    title: opTitle($("h1.entry-title").first().text()),
+    image: $(".bigcontent .thumb img, .thumb img").first().attr("src") || "",
+    synopsis: clean($(".entry-content[itemprop=description], .synp .entry-content").first().text()),
+    score: clean($(".rating strong, .numscore").first().text()).replace(/^Rating\s*/i, ""),
+    genres: $(".genxed a").map((_, a) => ({ slug: slugOf($(a).attr("href")), name: clean($(a).text()) })).get(),
+    info,
+    episodes,
+    batch: undefined,
+  };
+}
+
+async function opEpisode(slug: string): Promise<EpisodeDetail | null> {
+  const $ = await load(`${OPB}/${encodeURIComponent(cleanSlug(slug))}/`, 1800).catch(() => null);
+  if (!$ || !$(".player-embed, .dsu-server").length) return null;
+  const servers: EpisodeDetail["servers"] = [];
+  const seen = new Set<string>();
+  const add = (name: string, html: string) => {
+    let decoded = "";
+    try { decoded = Buffer.from(html, "base64").toString("utf8"); } catch { /* not base64 */ }
+    const src = cheerio.load(decoded || html)("iframe").attr("src") || "";
+    if (!src.startsWith("http") || seen.has(src)) return;
+    seen.add(src);
+    servers.push({ name, url: src, resolution: resolutionOf(name), kind: "iframe" });
+  };
+  $(".dsu-server[data-embed]").each((_, el) => add(clean($(el).attr("data-label") || $(el).text()) || "Oploverz", $(el).attr("data-embed") || ""));
+  $("select.mirror option[value]").each((_, o) => add(clean($(o).text()) || "Oploverz", $(o).attr("value") || ""));
+  const def = $(".player-embed iframe").first().attr("src");
+  if (def && def.startsWith("http") && !seen.has(def)) servers.unshift({ name: "Oploverz", url: def, resolution: "Auto", kind: "iframe" });
+
+  const navTo = (re: RegExp) => {
+    const a = $(".naveps a, .nvs a").filter((_, x) => re.test($(x).text())).first();
+    const h = a.attr("href");
+    return h && h !== "#" && !a.hasClass("nonex") ? slugOf(h) : undefined;
+  };
+  const series = navTo(/all episodes|semua/i);
+  const prev = navTo(/prev/i);
+  const next = navTo(/next/i);
+  return {
+    slug: OPP + slug,
+    title: opTitle($("h1").first().text()),
+    animeSlug: series ? OPP + series : undefined,
+    prev: prev ? OPP + prev : undefined,
+    next: next ? OPP + next : undefined,
+    servers,
+    downloads: [],
+  };
 }
 
 /** "ao-ashi-s2-episode-7" → { title: "ao ashi s2", number: "7" } (Samehadaku episode slugs). */

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { after } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft, ChevronRight, Heart, List } from "lucide-react";
-import { cleanSlug, findAltEpisode, getEpisode, isAlt, parseEpisodeSlug } from "@/lib/scraper";
+import { cleanSlug, findAltEpisode, getEpisode, isAlt, parseEpisodeSlug, sourceOf, type SourceId } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import { getCatalog, getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
@@ -15,10 +15,10 @@ import { LikeButton, ShareButton } from "@/components/Actions";
 type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ alt?: string }> };
 
 /** Same episode on the fallback source, using the episode title (or the slug) to match. */
-async function altEpisodeFor(slug: string, title?: string) {
+async function altEpisodeFor(slug: string, title: string | undefined, after: SourceId) {
   const fromTitle = title?.match(/^(.*?)\s+Episode\s+([\d.]+)/i);
   const q = fromTitle ? { title: fromTitle[1], number: fromTitle[2] } : parseEpisodeSlug(slug);
-  return q ? findAltEpisode(q.title, q.number).catch(() => null) : null;
+  return q ? findAltEpisode(q.title, q.number, after).catch(() => null) : null;
 }
 
 export async function generateMetadata({ params }: P) {
@@ -47,8 +47,9 @@ export default async function WatchPage({ params, searchParams }: P) {
 
   // Fallback: Samehadaku doesn't have it / is down / has no players, or the user asked
   // for another source (?alt=1) → jump to the same episode on OtakuDesu.
-  if (!isAlt(slug) && (!ep || ep.servers.length === 0 || alt)) {
-    const altSlug = await altEpisodeFor(slug, ep?.title);
+  const src = sourceOf(slug);
+  if (src !== "op" && (!ep || ep.servers.length === 0 || alt)) {
+    const altSlug = await altEpisodeFor(slug, ep?.title, src);
     if (altSlug) redirect(`/watch/${altSlug}`);
   }
   if (!ep) notFound();
@@ -64,7 +65,7 @@ export default async function WatchPage({ params, searchParams }: P) {
     <div className="mx-auto max-w-5xl space-y-5">
       <Suspense fallback={null}><Tracker ep={{ slug, animeSlug: ep.animeSlug, title: ep.title }} /></Suspense>
       {/* if every server fails, the player silently moves to the same episode on the other source */}
-      <Player servers={ep.servers} altHref={isAlt(slug) || alt ? undefined : `/watch/${encodeURIComponent(slug)}?alt=1`} />
+      <Player servers={ep.servers} altHref={src === "op" || alt ? undefined : `/watch/${encodeURIComponent(slug)}?alt=1`} />
       <div>
         <h1 className="text-xl font-extrabold md:text-2xl">{ep.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2">
