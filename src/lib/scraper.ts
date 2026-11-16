@@ -271,12 +271,14 @@ export const isEmbedAlive = (url: string) =>
         if (r.status >= 500) return false;
         // stub pages (e.g. OtakuDesu's broken "Test Otakudesu - 360p" player) have no player at all
         if (r.body.length < 600 && !/<(video|iframe|script|object|embed)\b/i.test(r.body)) return false;
+        // not an HTML page at all (e.g. Oploverz' broken embeds that just return a jQuery file)
+        if (!/<(html|body|head|div|video|iframe|script)\b/i.test(r.body)) return false;
         return !DEAD_RE.test(r.body.slice(0, 20000));
       } catch {
         return true;
       }
     },
-    ["embed-alive", url],
+    ["embed-alive-v2", url],
     { revalidate: 1800 },
   )();
 
@@ -700,8 +702,53 @@ export async function odOngoing(): Promise<OngoingItem[]> {
     });
     if (!$(".pagination .next, a.next.page-numbers").length) break;
   }
-  return out.filter((x, i) => x.title && out.findIndex((y) => y.slug === x.slug) === i);
+  // OtakuDesu keeps finished series in "ongoing" for a long time: drop anything whose
+  // latest episode is older than two weeks (a weekly show would have a newer one).
+  return out.filter((x, i) => x.title && out.findIndex((y) => y.slug === x.slug) === i && isRecent(x.date));
 }
+
+const MONTHS = ["jan", "feb", "mar", "apr", "mei", "jun", "jul", "agu", "sep", "okt", "nov", "des"];
+const MONTHS_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** "12 Nov" → true when that date (this year, or last year if it would be in the future) is ≤ 14 days ago. */
+function isRecent(date?: string, days = 14) {
+  const m = date?.toLowerCase().match(/(\d{1,2})\s*([a-z]{3})/);
+  if (!m) return true; // unknown format: keep
+  let mon = MONTHS.indexOf(m[2]);
+  if (mon < 0) mon = MONTHS_EN.indexOf(m[2]);
+  if (mon < 0) return true;
+  const now = new Date();
+  let d = new Date(now.getFullYear(), mon, Number(m[1]));
+  if (d.getTime() - now.getTime() > 2 * 86400e3) d = new Date(now.getFullYear() - 1, mon, Number(m[1]));
+  return now.getTime() - d.getTime() <= days * 86400e3;
+}
+
+/**
+ * Whether a fallback series actually plays: one of its newest episodes has a server
+ * that isn't dead. Cached; used to hide broken results (no player / dead embeds).
+ */
+export const isPlayableSeries = (slug: string) =>
+  unstable_cache(
+    async () => {
+      const a = await getAnime(slug).catch(() => null);
+      if (!a || !a.episodes.length) return false;
+      for (const e of a.episodes.slice(0, 2)) {
+        const ep = await getEpisode(e.slug).catch(() => null);
+        if (!ep?.servers.length) continue;
+        // strict check (fails closed): the embed must answer with a real player page
+        const ok = await Promise.all(
+          ep.servers.slice(0, 8).map(async (s) => {
+            if (s.kind === "mp4") return true;
+            const r = await httpGet(s.url, 3, 12000).catch(() => null);
+            return !!r && r.status < 400 && /<(html|body|div|video|iframe)\b/i.test(r.body) && !DEAD_RE.test(r.body.slice(0, 20000));
+          }),
+        );
+        if (ok.some(Boolean)) return true;
+      }
+      return false;
+    },
+    ["playable-series-v3", slug],
+    { revalidate: 6 * 3600 },
+  )();
 
 /** Read the plain video URL from an OtakuDesu "desustream" player page (public page, GET). */
 async function odDirectVideo(embedUrl: string, depth = 0): Promise<string | null> {
@@ -783,12 +830,15 @@ export async function findAltAnime(title: string, after: SourceId = "sh"): Promi
 export async function altSearch(q: string): Promise<Card[]> {
   const [od, op] = await Promise.all([odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
   const seen = new Set<string>();
-  return [...od, ...op].filter((c) => {
+  const merged = [...od, ...op].filter((c) => {
     const k = norm(c.title);
-    if (seen.has(k)) return false;
+    if (seen.has(k) || !c.image) return false;
     seen.add(k);
     return true;
-  });
+  }).slice(0, 12);
+  // hide series that can't be played at all (no working server on the newest episodes)
+  const ok = await Promise.all(merged.map((c) => isPlayableSeries(c.slug).catch(() => true)));
+  return merged.filter((_, i) => ok[i]);
 }
 
 /**
