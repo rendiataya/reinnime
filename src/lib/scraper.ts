@@ -302,6 +302,7 @@ export async function getBatchList(page = 1): Promise<Paged<Card>> {
 }
 
 export async function getAnime(slug: string): Promise<AnimeDetail | null> {
+  if (isAlt(slug)) return odAnime(slug.slice(ALT.length));
   const $ = await load(`/anime/${encodeURIComponent(slug)}/`, 900);
   if (!$) return null;
   const main = $("main");
@@ -382,6 +383,7 @@ function parseDownloads($: $T): DownloadGroup[] {
 }
 
 export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
+  if (isAlt(slug)) return odEpisode(slug.slice(ALT.length));
   const $ = await load(`/${encodeURIComponent(slug)}/`, 1800);
   if (!$) return null;
   const servers: EpisodeDetail["servers"] = [];
@@ -429,3 +431,155 @@ export const GENRES: { slug: string; name: string }[] = [
   "Sci-Fi", "Seinen", "Shoujo", "Shounen", "Slice of Life", "Space", "Sports", "Super Power",
   "Supernatural", "Thriller", "Vampire",
 ].map((n) => ({ name: n, slug: n.toLowerCase().replace(/ /g, "-") }));
+
+/* =====================================================================================
+ * Fallback source: OtakuDesu (Indonesian subs). Used when Samehadaku doesn't have a title,
+ * an episode is missing, or its players fail. Only public pages are read (GET).
+ * Slugs from this source are namespaced with "od--" so routes, likes, history etc. work
+ * unchanged: /anime/od--1piece-sub-indo, /watch/od--wpoiec-episode-1180-sub-indo.
+ * ===================================================================================== */
+export const ALT = "od--";
+export const isAlt = (slug: string) => slug.startsWith(ALT);
+const OD = (process.env.OTAKUDESU_BASE || "https://otakudesu.blog").replace(/\/$/, "");
+const odSlug = (href = "") => slugOf(href);
+const odTitle = (s: string) => clean(s).replace(/\s*\(Episode[^)]*\)/i, "").replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
+
+/** Search OtakuDesu (anime only). */
+export async function odSearch(query: string): Promise<Card[]> {
+  const $ = await load(`${OD}/?s=${encodeURIComponent(query)}&post_type=anime`, 1800).catch(() => null);
+  if (!$) return [];
+  return $("ul.chivsrc li").map((_, li) => {
+    const a = $(li).find("h2 a").first();
+    const sets = $(li).find(".set").map((_, s) => clean($(s).text())).get();
+    const field = (k: string) => sets.find((s) => s.startsWith(k))?.split(":").slice(1).join(":").trim();
+    const card: Card = {
+      slug: ALT + odSlug(a.attr("href")),
+      kind: "anime",
+      title: odTitle(a.text()),
+      image: $(li).find("img").attr("src") || "",
+      status: field("Status"),
+      score: field("Rating") || undefined,
+    };
+    return card;
+  }).get().filter((c) => c.slug !== ALT);
+}
+
+async function odAnime(slug: string): Promise<AnimeDetail | null> {
+  const $ = await load(`${OD}/anime/${encodeURIComponent(slug)}/`, 900).catch(() => null);
+  if (!$ || !$(".infozingle").length) return null;
+  const info: { label: string; value: string }[] = [];
+  const genres: { slug: string; name: string }[] = [];
+  $(".infozingle p").each((_, p) => {
+    const t = clean($(p).text());
+    const i = t.indexOf(":");
+    if (i < 1) return;
+    const label = t.slice(0, i).trim();
+    const value = t.slice(i + 1).trim();
+    if (/^genre/i.test(label)) {
+      $(p).find("a").each((_, a) => { genres.push({ slug: odSlug($(a).attr("href")), name: clean($(a).text()) }); });
+    } else if (value && !/^judul$/i.test(label)) info.push({ label, value });
+  });
+  // the block titled "... Episode List ..." holds the per-episode links
+  const list = $(".episodelist").filter((_, e) => /episode list/i.test($(e).find(".monktit").text())).first();
+  const episodes: Episode[] = list.find("li").map((_, li) => {
+    const a = $(li).find("a").first();
+    const title = odTitle(a.text());
+    return {
+      slug: ALT + odSlug(a.attr("href")),
+      title,
+      number: title.match(/Episode\s*([\d.]+)/i)?.[1] || "",
+      date: clean($(li).find(".zeebr").text()).replace(",", " "),
+    };
+  }).get().filter((e) => e.slug !== ALT);
+  const judul = clean($(".infozingle p").filter((_, p) => /^\s*Judul/i.test($(p).text())).first().text()).replace(/^Judul\s*:\s*/i, "");
+  return {
+    slug: ALT + slug,
+    title: judul || odTitle($(".jdlrx h1").text()),
+    image: $(".fotoanime img").attr("src") || "",
+    synopsis: clean($(".sinopc").text()),
+    score: info.find((x) => /skor/i.test(x.label))?.value || "",
+    genres,
+    info: info.filter((x) => !/skor/i.test(x.label)),
+    episodes,
+    batch: undefined,
+  };
+}
+
+async function odEpisode(slug: string): Promise<EpisodeDetail | null> {
+  const $ = await load(`${OD}/episode/${encodeURIComponent(slug)}/`, 1800).catch(() => null);
+  if (!$ || !$("h1.posttl").length) return null;
+  const servers: EpisodeDetail["servers"] = [];
+  const src = $("#pembed iframe, .responsive-embed-stream iframe").first().attr("src");
+  if (src?.startsWith("http")) servers.push({ name: "OtakuDesu", url: src, resolution: "Auto" });
+
+  // downloads: <li><strong>Mp4 360p</strong> <a>Filedon</a> …</li>
+  const groups = new Map<string, DownloadGroup>();
+  $(".download ul li").each((_, li) => {
+    const head = clean($(li).find("strong").first().text());
+    const m = head.match(/^(\S+)\s+(.+)$/);
+    const format = (m?.[1] || "Download").toUpperCase();
+    const quality = m?.[2] || head;
+    const links = $(li).find("a").map((_, a) => ({ host: clean($(a).text()), url: $(a).attr("href") || "" })).get().filter((l) => l.url.startsWith("http"));
+    if (!links.length) return;
+    if (!groups.has(format)) groups.set(format, { format, qualities: [] });
+    groups.get(format)!.qualities.push({ quality, links });
+  });
+
+  const nav = (re: RegExp) => {
+    const a = $(".flir a").filter((_, x) => re.test($(x).text())).first();
+    const h = a.attr("href");
+    return h ? ALT + odSlug(h) : undefined;
+  };
+  return {
+    slug: ALT + slug,
+    title: odTitle($("h1.posttl").text()),
+    animeSlug: nav(/all episodes|semua/i),
+    prev: nav(/prev/i),
+    next: nav(/next/i),
+    servers,
+    downloads: [...groups.values()],
+  };
+}
+
+/* ---------- matching a Samehadaku title/episode to the fallback source ---------- */
+const norm = (s: string) =>
+  s.toLowerCase().replace(/\b(sub(title)?\s*indo(nesia)?|season|part|the|movie)\b/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+
+function similarity(a: string, b: string) {
+  const A = new Set(norm(a).split(" ").filter(Boolean));
+  const B = new Set(norm(b).split(" ").filter(Boolean));
+  if (!A.size || !B.size) return 0;
+  let hit = 0;
+  A.forEach((w) => { if (B.has(w)) hit++; });
+  return hit / Math.max(A.size, B.size);
+}
+
+/** Best OtakuDesu series for a title (≥ 60% word overlap), or null. */
+export async function findAltAnime(title: string): Promise<Card | null> {
+  const q = norm(title).split(" ").slice(0, 5).join(" ");
+  if (!q) return null;
+  const results = await odSearch(q);
+  let best: Card | null = null;
+  let score = 0;
+  for (const c of results) {
+    const s = similarity(title, c.title);
+    if (s > score) { score = s; best = c; }
+  }
+  return score >= 0.6 ? best : null;
+}
+
+/** The fallback episode (od-- slug) matching a title + episode number, or null. */
+export async function findAltEpisode(animeTitle: string, epNumber: string): Promise<string | null> {
+  const alt = await findAltAnime(animeTitle);
+  if (!alt) return null;
+  const a = await odAnime(alt.slug.slice(ALT.length));
+  const n = Number(epNumber);
+  const ep = a?.episodes.find((e) => Number(e.number) === n);
+  return ep?.slug || null;
+}
+
+/** "ao-ashi-s2-episode-7" → { title: "ao ashi s2", number: "7" } (Samehadaku episode slugs). */
+export function parseEpisodeSlug(slug: string) {
+  const m = slug.match(/^(.*?)-episode-([\d.]+)/i);
+  return m ? { title: m[1].replace(/-/g, " "), number: m[2] } : null;
+}

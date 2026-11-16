@@ -8,7 +8,19 @@ export default function Downloads({ groups, label = "Download" }: { groups: Down
   const [open, setOpen] = useState(false);
   const [fi, setFi] = useState(0);
   const [qi, setQi] = useState(0);
+  // "sheet" = mobile bottom sheet above the bottom nav; "up"/"down" = desktop popover direction
+  const [mode, setMode] = useState<"sheet" | "up" | "down">("down");
   const box = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+
+  const toggle = () => {
+    if (!open) {
+      const r = btn.current?.getBoundingClientRect();
+      if (window.innerWidth < 768) setMode("sheet");
+      else setMode(r && window.innerHeight - r.bottom < 420 && r.top > 420 ? "up" : "down");
+    }
+    setOpen(!open);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -25,13 +37,28 @@ export default function Downloads({ groups, label = "Download" }: { groups: Down
   return (
     <div ref={box} className="relative inline-block">
       <button
-        onClick={() => setOpen(!open)}
+        ref={btn}
+        onClick={toggle}
         className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600"
       >
         <Download size={17} /> {label} <ChevronDown size={16} className={open ? "rotate-180 transition" : "transition"} />
       </button>
+      {open && mode === "sheet" && <div className="fixed inset-0 z-[45] bg-black/50" aria-hidden onClick={() => setOpen(false)} />}
       {open && (
-        <div data-busy className="surface bordered absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border p-4 shadow-2xl">
+        <div
+          data-busy
+          className={`surface bordered border p-4 shadow-2xl ${
+            mode === "sheet"
+              ? "fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50 max-h-[70vh] overflow-y-auto rounded-2xl"
+              : `absolute left-0 z-30 w-[min(20rem,calc(100vw-2rem))] rounded-2xl ${mode === "up" ? "bottom-full mb-2" : "top-full mt-2"}`
+          }`}
+        >
+          {mode === "sheet" && (
+            <div className="mb-3 flex items-center justify-between">
+              <p className="font-bold">{label}</p>
+              <button onClick={() => setOpen(false)} className="surface-2 rounded-full px-3 py-1 text-xs font-semibold">Tutup</button>
+            </div>
+          )}
           <p className="muted mb-1.5 text-[11px] font-semibold uppercase tracking-wide">Jenis file</p>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {groups.map((x, i) => (

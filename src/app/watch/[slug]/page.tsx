@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { after } from "next/server";
-import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, Heart, List } from "lucide-react";
-import { getEpisode } from "@/lib/scraper";
+import { notFound, redirect } from "next/navigation";
+import { ChevronLeft, ChevronRight, Heart, List, Repeat } from "lucide-react";
+import { findAltEpisode, getEpisode, isAlt, parseEpisodeSlug } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import { getCatalog, getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
@@ -12,7 +12,14 @@ import Comments from "@/components/Comments";
 import WatchTracker from "@/components/WatchTracker";
 import { LikeButton, ShareButton } from "@/components/Actions";
 
-type P = { params: Promise<{ slug: string }> };
+type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ alt?: string }> };
+
+/** Same episode on the fallback source, using the episode title (or the slug) to match. */
+async function altEpisodeFor(slug: string, title?: string) {
+  const fromTitle = title?.match(/^(.*?)\s+Episode\s+([\d.]+)/i);
+  const q = fromTitle ? { title: fromTitle[1], number: fromTitle[2] } : parseEpisodeSlug(slug);
+  return q ? findAltEpisode(q.title, q.number).catch(() => null) : null;
+}
 
 export async function generateMetadata({ params }: P) {
   const slug = (await params).slug;
@@ -33,9 +40,17 @@ export async function generateMetadata({ params }: P) {
  * afterwards (Suspense), server health checks run client-side, and the next/prev
  * episodes are pre-fetched into the cache after the response is sent.
  */
-export default async function WatchPage({ params }: P) {
+export default async function WatchPage({ params, searchParams }: P) {
   const { slug } = await params;
-  const ep = await getEpisode(slug);
+  const { alt } = await searchParams;
+  const ep = await getEpisode(slug).catch(() => null);
+
+  // Fallback: Samehadaku doesn't have it / is down / has no players, or the user asked
+  // for another source (?alt=1) → jump to the same episode on OtakuDesu.
+  if (!isAlt(slug) && (!ep || ep.servers.length === 0 || alt)) {
+    const altSlug = await altEpisodeFor(slug, ep?.title);
+    if (altSlug) redirect(`/watch/${altSlug}`);
+  }
   if (!ep) notFound();
 
   after(async () => {
@@ -49,6 +64,14 @@ export default async function WatchPage({ params }: P) {
     <div className="mx-auto max-w-5xl space-y-5">
       <Suspense fallback={null}><Tracker ep={{ slug, animeSlug: ep.animeSlug, title: ep.title }} /></Suspense>
       <Player servers={ep.servers} />
+      <div className="-mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <span className="muted">Sumber: <b className="text-[var(--text)]">{isAlt(slug) ? "OtakuDesu (cadangan)" : "Samehadaku"}</b></span>
+        {!isAlt(slug) && (
+          <Link href={`/watch/${slug}?alt=1`} prefetch={false} className="flex items-center gap-1 font-semibold text-brand-500 hover:underline">
+            <Repeat size={12} /> Video tidak jalan? Coba sumber lain
+          </Link>
+        )}
+      </div>
       <div>
         <h1 className="text-xl font-extrabold md:text-2xl">{ep.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2">

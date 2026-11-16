@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
-import { episodeThumbs, getAnime, getEpisode, type Episode } from "@/lib/scraper";
+import { episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import {
   DONE_RATIO, EP_SECONDS, getAnimeProgress, getCatalog, getComments, getHistoryEntry, getLikes, inWatchlist, isFavorite,
@@ -55,8 +55,13 @@ export async function generateMetadata({ params }: P) {
 export default async function AnimePage({ params, searchParams }: P) {
   const { slug } = await params;
   const { eps } = await searchParams;
-  const [a, me] = await Promise.all([getAnime(slug), getMe()]);
-  if (!a) notFound();
+  const [a, me] = await Promise.all([getAnime(slug).catch(() => null), getMe()]);
+  if (!a) {
+    // not on Samehadaku (or it's down) → try the fallback source by title
+    const alt = isAlt(slug) ? null : await findAltAnime(slug.replace(/-/g, " ")).catch(() => null);
+    if (alt) redirect(`/anime/${alt.slug}`);
+    notFound();
+  }
   // warm the cache for the episodes people usually click next (newest two + the first one)
   after(async () => {
     const picks = [...a.episodes.slice(0, 2), a.episodes[a.episodes.length - 1]].filter(Boolean);
@@ -73,7 +78,7 @@ export default async function AnimePage({ params, searchParams }: P) {
     getLikes(target, email),
     getComments(target, me?.uid),
     email ? inWatchlist(email, slug) : false,
-    episodeThumbs(shown.map((e) => e.slug)).catch(() => ({}) as Record<string, string>),
+    episodeThumbs(isAlt(slug) ? [] : shown.map((e) => e.slug)).catch(() => ({}) as Record<string, string>),
     getCatalog(),
     me ? isFavorite(me.uid, slug) : false,
   ]);
