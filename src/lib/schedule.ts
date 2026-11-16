@@ -1,95 +1,102 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 
 /**
- * Weekly airing schedule from Jikan (public MyAnimeList API). Broadcast times are given in
- * JST; we convert them to WIB (UTC+7, i.e. JST − 2h), which can move a show to the
- * previous day, so the whole week is fetched and regrouped by WIB day.
+ * Weekly airing schedule from AniList's public GraphQL API. Each entry is one episode with
+ * its exact air time (unix), which we show in WIB (UTC+7) and group by WIB weekday.
  */
 export type ScheduleItem = {
-  id: number;
+  id: string;
   title: string;
   altTitle?: string;
   image: string;
   timeWIB?: string; // "21:30"
-  score?: number;
-  episodes?: number;
+  episode?: number;
+  score?: number; // 0–10
   genres: string[];
 };
 
-const JIKAN_DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 export const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+const WIB = 7 * 3600_000;
 
-type JikanAnime = {
-  mal_id: number;
-  title: string;
-  title_english?: string | null;
-  images?: { webp?: { large_image_url?: string; image_url?: string }; jpg?: { large_image_url?: string; image_url?: string } };
-  broadcast?: { day?: string | null; time?: string | null; timezone?: string | null };
-  score?: number | null;
-  episodes?: number | null;
-  genres?: { name: string }[];
+type AniSchedule = {
+  airingAt: number;
+  episode: number;
+  media: {
+    id: number;
+    isAdult: boolean;
+    countryOfOrigin?: string;
+    title: { romaji: string; english: string | null };
+    coverImage: { extraLarge?: string; large?: string };
+    averageScore: number | null;
+    genres: string[];
+  };
 };
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function fetchDay(day: string): Promise<JikanAnime[]> {
-  const out: JikanAnime[] = [];
-  for (let page = 1; page <= 3; page++) {
-    let res: Response | null = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      res = await fetch(`https://api.jikan.moe/v4/schedules?filter=${day}&sfw=true&limit=25&page=${page}`, {
-        next: { revalidate: 6 * 3600 },
-        headers: { Accept: "application/json" },
-      }).catch(() => null);
-      if (res && res.status !== 429) break;
-      await sleep(1200); // Jikan rate limit: ~3 req/s
+const QUERY = `query ($page: Int, $from: Int, $to: Int) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { hasNextPage }
+    airingSchedules(airingAt_greater: $from, airingAt_lesser: $to, sort: TIME) {
+      airingAt episode
+      media { id isAdult countryOfOrigin title { romaji english } coverImage { extraLarge large } averageScore genres }
     }
+  }
+}`;
+
+async function fetchRange(from: number, to: number): Promise<AniSchedule[]> {
+  const out: AniSchedule[] = [];
+  for (let page = 1; page <= 6; page++) {
+    const res = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ query: QUERY, variables: { page, from, to } }),
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store", // the whole week is cached below with unstable_cache
+    }).catch(() => null);
     if (!res?.ok) break;
-    const j = (await res.json()) as { data: JikanAnime[]; pagination?: { has_next_page?: boolean } };
-    out.push(...(j.data || []));
-    if (!j.pagination?.has_next_page) break;
-    await sleep(400);
+    const j = (await res.json()) as { data?: { Page?: { pageInfo?: { hasNextPage?: boolean }; airingSchedules?: AniSchedule[] } } };
+    out.push(...(j.data?.Page?.airingSchedules || []));
+    if (!j.data?.Page?.pageInfo?.hasNextPage) break;
   }
   return out;
 }
 
-/** JST "HH:MM" on a JST weekday → [WIB weekday index (0=Sun), "HH:MM"] */
-function toWIB(dayIdx: number, time?: string | null): [number, string | undefined] {
-  if (!time || !/^\d{1,2}:\d{2}$/.test(time)) return [dayIdx, undefined];
-  const [h, m] = time.split(":").map(Number);
-  let wh = h - 2;
-  let d = dayIdx;
-  if (wh < 0) { wh += 24; d = (d + 6) % 7; }
-  return [d, `${String(wh).padStart(2, "0")}:${String(m).padStart(2, "0")}`];
+/** Monday 00:00 WIB of the current week, as unix seconds. */
+function weekStart(now = Date.now()) {
+  const wib = new Date(now + WIB);
+  const day = wib.getUTCDay(); // 0 = Sunday
+  const sinceMonday = (day + 6) % 7;
+  const mid = Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()) - sinceMonday * 86400_000;
+  return Math.floor((mid - WIB) / 1000);
 }
 
-/** Whole week grouped by WIB day index (0 = Minggu … 6 = Sabtu), each sorted by time. */
-export async function getWeekSchedule(): Promise<ScheduleItem[][]> {
+async function buildWeek(start: number): Promise<ScheduleItem[][]> {
+  const list = await fetchRange(start, start + 7 * 86400);
   const week: ScheduleItem[][] = Array.from({ length: 7 }, () => []);
-  const seen = new Set<number>();
-  for (let i = 0; i < 7; i++) {
-    const list = await fetchDay(JIKAN_DAYS[i]).catch(() => []);
-    for (const a of list) {
-      if (seen.has(a.mal_id)) continue;
-      seen.add(a.mal_id);
-      const [d, timeWIB] = toWIB(i, a.broadcast?.time);
-      week[d].push({
-        id: a.mal_id,
-        title: a.title,
-        altTitle: a.title_english || undefined,
-        image: a.images?.webp?.large_image_url || a.images?.jpg?.large_image_url || a.images?.jpg?.image_url || "",
-        timeWIB,
-        score: a.score || undefined,
-        episodes: a.episodes || undefined,
-        genres: (a.genres || []).map((g) => g.name),
-      });
-    }
+  for (const s of list) {
+    if (s.media.isAdult) continue;
+    const d = new Date(s.airingAt * 1000 + WIB);
+    week[d.getUTCDay()].push({
+      id: `${s.media.id}-${s.episode}`,
+      title: s.media.title.romaji,
+      altTitle: s.media.title.english || undefined,
+      image: s.media.coverImage.extraLarge || s.media.coverImage.large || "",
+      timeWIB: `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`,
+      episode: s.episode,
+      score: s.media.averageScore ? s.media.averageScore / 10 : undefined,
+      genres: s.media.genres || [],
+    });
   }
-  for (const day of week) day.sort((x, y) => (x.timeWIB || "99").localeCompare(y.timeWIB || "99"));
   return week;
+}
+
+/** This week's schedule grouped by WIB weekday (0 = Minggu … 6 = Sabtu), cached 3 hours. */
+export async function getWeekSchedule(): Promise<ScheduleItem[][]> {
+  const start = weekStart();
+  return unstable_cache(() => buildWeek(start), ["anilist-week", String(start)], { revalidate: 3 * 3600 })();
 }
 
 /** Today's weekday index in WIB. */
 export function todayWIB() {
-  return new Date(Date.now() + 7 * 3600_000).getUTCDay();
+  return new Date(Date.now() + WIB).getUTCDay();
 }

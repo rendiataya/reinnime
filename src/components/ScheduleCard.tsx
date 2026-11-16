@@ -17,11 +17,12 @@ export default function ScheduleCard({ s, className = "" }: { s: ScheduleItem; c
             <Clock size={11} /> {s.timeWIB} WIB
           </span>
         )}
-        {s.score && (
-          <span className="absolute bottom-1.5 left-1.5 flex items-center gap-0.5 text-[10px] font-semibold text-white sm:text-[11px]">
-            <Star size={11} className="fill-yellow-400 text-yellow-400" /> {s.score.toFixed(2)}
-          </span>
-        )}
+        <div className="absolute inset-x-1.5 bottom-1.5 flex items-center gap-2 text-[10px] font-semibold text-white sm:text-[11px]">
+          {s.episode && <span className="rounded bg-black/60 px-1.5 py-0.5">Ep {s.episode}</span>}
+          {s.score && (
+            <span className="flex items-center gap-0.5"><Star size={11} className="fill-yellow-400 text-yellow-400" /> {s.score.toFixed(1)}</span>
+          )}
+        </div>
       </div>
       <h3 className="mt-1.5 line-clamp-2 text-[13px] font-semibold leading-snug group-hover:text-brand-500 sm:text-sm">{s.title}</h3>
     </a>
