@@ -1,9 +1,10 @@
 "use client";
 import { AlertTriangle, ChevronDown, Maximize, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { probeServersAction } from "@/lib/actions";
 
-type Server = { name: string; url: string; resolution: string };
+type Server = { name: string; url: string; resolution: string; kind?: "iframe" | "mp4" };
 
 /* ---- fullscreen + orientation helpers (with WebKit-prefixed fallbacks) ---- */
 type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> };
@@ -47,7 +48,8 @@ const rank = (r: string) => (r === "Auto" ? 0 : parseInt(r)) || 0;
  * or the user reports an error. We then try the next provider of the same resolution,
  * then step down to the next lower resolution.
  */
-export default function Player({ servers }: { servers: Server[] }) {
+export default function Player({ servers, altHref }: { servers: Server[]; altHref?: string }) {
+  const router = useRouter();
   const byRes = useMemo(() => {
     const m = new Map<string, Server[]>();
     for (const s of servers) m.set(s.resolution, [...(m.get(s.resolution) || []), s]);
@@ -86,16 +88,25 @@ export default function Player({ servers }: { servers: Server[] }) {
         return;
       }
     }
+    // every server failed → quietly continue on the same episode from the other source
+    if (altHref) {
+      setNotice("Memuat ulang video…");
+      router.replace(altHref);
+      return;
+    }
     setNotice("Semua server gagal dimuat. Coba muat ulang halaman nanti.");
   };
 
   // background health check — runs after the player is already on screen
   useEffect(() => {
     let alive = true;
-    probeServersAction(servers.map((s) => s.url))
+    // only iframe embeds are health-checked; direct MP4s report errors via the <video> element
+    const embeds = servers.filter((s) => s.kind !== "mp4");
+    if (!embeds.length) return;
+    probeServersAction(embeds.map((s) => s.url))
       .then((ok) => {
         if (!alive) return;
-        const d = new Set(servers.filter((_, i) => ok[i] === false).map((s) => s.url));
+        const d = new Set(embeds.filter((_, i) => ok[i] === false).map((s) => s.url));
         d.forEach((u) => failed.current.add(u));
         setDead(d);
       })
@@ -159,15 +170,29 @@ export default function Player({ servers }: { servers: Server[] }) {
   return (
     <div>
       <div ref={frameBox} className="relative aspect-video overflow-hidden rounded-2xl bg-black">
-        <iframe
-          key={current.url}
-          src={current.url}
-          onLoad={() => setLoaded(true)}
-          className="absolute inset-0 h-full w-full"
-          allowFullScreen
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          referrerPolicy="no-referrer"
-        />
+        {current.kind === "mp4" ? (
+          // direct file → our own native player (seekable, real fullscreen, no third-party iframe)
+          <video
+            key={current.url}
+            src={current.url}
+            controls
+            playsInline
+            preload="metadata"
+            onLoadedMetadata={() => setLoaded(true)}
+            onError={() => fallback("Video gagal dimuat.")}
+            className="absolute inset-0 h-full w-full bg-black"
+          />
+        ) : (
+          <iframe
+            key={current.url}
+            src={current.url}
+            onLoad={() => setLoaded(true)}
+            className="absolute inset-0 h-full w-full"
+            allowFullScreen
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            referrerPolicy="no-referrer"
+          />
+        )}
         {!loaded && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-brand-500" />

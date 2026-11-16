@@ -3,22 +3,40 @@ import { ChevronDown, Download, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { DownloadGroup } from "@/lib/scraper";
 
+/** "x265 [Mode Irit Kuota tapi Kualitas Sama Beningnya]" → "x265" */
+const shortFormat = (s: string) => s.replace(/\s*[[(][^\])]*[\])]\s*/g, " ").replace(/\s+/g, " ").trim() || s;
+
+/** Height of anything fixed at the bottom of the screen (the mobile bottom nav). */
+function bottomObstruction() {
+  const nav = document.querySelector<HTMLElement>("nav.fixed.bottom-0");
+  if (!nav || getComputedStyle(nav).display === "none") return 0;
+  return nav.getBoundingClientRect().height;
+}
+
 /** One "Download" button; the dropdown lets the user pick file type → resolution → provider. */
 export default function Downloads({ groups, label = "Download" }: { groups: DownloadGroup[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const [fi, setFi] = useState(0);
   const [qi, setQi] = useState(0);
-  // "sheet" = mobile bottom sheet above the bottom nav; "up"/"down" = desktop popover direction
-  const [mode, setMode] = useState<"sheet" | "up" | "down">("down");
+  // open below the button, or above it when the bottom nav / screen edge would cover it
+  const [up, setUp] = useState(false);
+  const [maxH, setMaxH] = useState(420);
   const box = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
 
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const margin = 12;
+    const below = window.innerHeight - bottomObstruction() - r.bottom - margin;
+    const above = r.top - 64 /* sticky top bar */ - margin;
+    const goUp = below < 300 && above > below;
+    setUp(goUp);
+    setMaxH(Math.max(200, Math.min(460, goUp ? above : below)));
+  };
+
   const toggle = () => {
-    if (!open) {
-      const r = btn.current?.getBoundingClientRect();
-      if (window.innerWidth < 768) setMode("sheet");
-      else setMode(r && window.innerHeight - r.bottom < 420 && r.top > 420 ? "up" : "down");
-    }
+    if (!open) place();
     setOpen(!open);
   };
 
@@ -26,7 +44,8 @@ export default function Downloads({ groups, label = "Download" }: { groups: Down
     if (!open) return;
     const close = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    window.addEventListener("resize", place);
+    return () => { document.removeEventListener("mousedown", close); window.removeEventListener("resize", place); };
   }, [open]);
 
   if (!groups.length) return null;
@@ -41,28 +60,22 @@ export default function Downloads({ groups, label = "Download" }: { groups: Down
         onClick={toggle}
         className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600"
       >
-        <Download size={17} /> {label} <ChevronDown size={16} className={open ? "rotate-180 transition" : "transition"} />
+        <Download size={17} /> {label} <ChevronDown size={16} className={open !== up ? "rotate-180 transition" : "transition"} />
       </button>
-      {open && mode === "sheet" && <div className="fixed inset-0 z-[45] bg-black/50" aria-hidden onClick={() => setOpen(false)} />}
       {open && (
         <div
           data-busy
-          className={`surface bordered border p-4 shadow-2xl ${
-            mode === "sheet"
-              ? "fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50 max-h-[70vh] overflow-y-auto rounded-2xl"
-              : `absolute left-0 z-30 w-[min(20rem,calc(100vw-2rem))] rounded-2xl ${mode === "up" ? "bottom-full mb-2" : "top-full mt-2"}`
+          style={{ maxHeight: maxH }}
+          className={`surface bordered absolute left-0 z-30 w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border p-4 shadow-2xl ${
+            up ? "bottom-full mb-2" : "top-full mt-2"
           }`}
         >
-          {mode === "sheet" && (
-            <div className="mb-3 flex items-center justify-between">
-              <p className="font-bold">{label}</p>
-              <button onClick={() => setOpen(false)} className="surface-2 rounded-full px-3 py-1 text-xs font-semibold">Tutup</button>
-            </div>
-          )}
           <p className="muted mb-1.5 text-[11px] font-semibold uppercase tracking-wide">Jenis file</p>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {groups.map((x, i) => (
-              <button key={i} onClick={() => { setFi(i); setQi(0); }} className={tab(i === fi)}>{x.format}</button>
+              <button key={i} onClick={() => { setFi(i); setQi(0); }} className={tab(i === fi)} title={x.format}>
+                {shortFormat(x.format)}
+              </button>
             ))}
           </div>
           <p className="muted mb-1.5 text-[11px] font-semibold uppercase tracking-wide">Resolusi</p>
@@ -72,7 +85,7 @@ export default function Downloads({ groups, label = "Download" }: { groups: Down
             ))}
           </div>
           <p className="muted mb-1.5 text-[11px] font-semibold uppercase tracking-wide">Provider</p>
-          <div className="max-h-56 space-y-1 overflow-y-auto">
+          <div className="space-y-1">
             {q.links.map((l) => (
               <a
                 key={l.url}

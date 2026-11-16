@@ -42,7 +42,7 @@ export type EpisodeDetail = {
   animeSlug?: string;
   prev?: string;
   next?: string;
-  servers: { name: string; url: string; resolution: string }[];
+  servers: { name: string; url: string; resolution: string; kind?: "iframe" | "mp4" }[];
   downloads: DownloadGroup[];
 };
 export type BatchDetail = { slug: string; title: string; image: string; downloads: DownloadGroup[] };
@@ -160,6 +160,7 @@ const DEAD_RE = /file (was )?(not found|deleted|removed)|video (not found|unavai
  * working server. Player still has client-side fallback for anything this can't detect.
  */
 export const isEmbedAlive = (url: string) =>
+  /\.(mp4|m3u8|webm)(\?|$)/i.test(url) ? Promise.resolve(true) : // never download video files here
   unstable_cache(
     async () => {
       try {
@@ -180,10 +181,19 @@ export function resolutionOf(name: string) {
   return name.match(/(\d{3,4})p/i)?.[1] ? `${name.match(/(\d{3,4})p/i)![1]}p` : "Auto";
 }
 
+/** Decode percent-escapes once (some slugs contain symbols, e.g. "yuru-camp△-season-2"). */
+export function cleanSlug(s = "") {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
+/**
+ * Last path segment, decoded. Slugs are kept decoded everywhere and encoded exactly once
+ * when requesting the source — double-encoding ("%e2" → "%25e2") caused 404s.
+ */
 function slugOf(href = "") {
   try {
     const p = new URL(href, BASE).pathname.split("/").filter(Boolean);
-    return p[p.length - 1] || "";
+    return cleanSlug(p[p.length - 1] || "");
   } catch {
     return "";
   }
@@ -303,7 +313,7 @@ export async function getBatchList(page = 1): Promise<Paged<Card>> {
 
 export async function getAnime(slug: string): Promise<AnimeDetail | null> {
   if (isAlt(slug)) return odAnime(slug.slice(ALT.length));
-  const $ = await load(`/anime/${encodeURIComponent(slug)}/`, 900);
+  const $ = await load(`/anime/${encodeURIComponent(cleanSlug(slug))}/`, 900);
   if (!$) return null;
   const main = $("main");
 
@@ -384,7 +394,7 @@ function parseDownloads($: $T): DownloadGroup[] {
 
 export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
   if (isAlt(slug)) return odEpisode(slug.slice(ALT.length));
-  const $ = await load(`/${encodeURIComponent(slug)}/`, 1800);
+  const $ = await load(`/${encodeURIComponent(cleanSlug(slug))}/`, 1800);
   if (!$) return null;
   const servers: EpisodeDetail["servers"] = [];
   $(".east_player_option").each((_, el) => {
@@ -414,7 +424,7 @@ export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
 }
 
 export async function getBatch(slug: string): Promise<BatchDetail | null> {
-  const $ = await load(`/batch/${encodeURIComponent(slug)}/`, 3600);
+  const $ = await load(`/batch/${encodeURIComponent(cleanSlug(slug))}/`, 3600);
   if (!$) return null;
   return {
     slug,
@@ -465,7 +475,7 @@ export async function odSearch(query: string): Promise<Card[]> {
 }
 
 async function odAnime(slug: string): Promise<AnimeDetail | null> {
-  const $ = await load(`${OD}/anime/${encodeURIComponent(slug)}/`, 900).catch(() => null);
+  const $ = await load(`${OD}/anime/${encodeURIComponent(cleanSlug(slug))}/`, 900).catch(() => null);
   if (!$ || !$(".infozingle").length) return null;
   const info: { label: string; value: string }[] = [];
   const genres: { slug: string; name: string }[] = [];
@@ -506,11 +516,17 @@ async function odAnime(slug: string): Promise<AnimeDetail | null> {
 }
 
 async function odEpisode(slug: string): Promise<EpisodeDetail | null> {
-  const $ = await load(`${OD}/episode/${encodeURIComponent(slug)}/`, 1800).catch(() => null);
+  const $ = await load(`${OD}/episode/${encodeURIComponent(cleanSlug(slug))}/`, 1800).catch(() => null);
   if (!$ || !$("h1.posttl").length) return null;
   const servers: EpisodeDetail["servers"] = [];
   const src = $("#pembed iframe, .responsive-embed-stream iframe").first().attr("src");
-  if (src?.startsWith("http")) servers.push({ name: "OtakuDesu", url: src, resolution: "Auto" });
+  if (src?.startsWith("http")) {
+    // OtakuDesu's own player page just wraps a plain MP4 — play that file directly in our
+    // native <video> (more reliable than the nested iframe); keep the iframe as backup.
+    const mp4 = await odDirectVideo(src).catch(() => null);
+    if (mp4) servers.push({ name: "OtakuDesu", url: mp4, resolution: mp4.match(/_(\d{3,4})p/i)?.[1] ? `${mp4.match(/_(\d{3,4})p/i)![1]}p` : "Auto", kind: "mp4" });
+    servers.push({ name: "OtakuDesu (embed)", url: src, resolution: "Auto", kind: "iframe" });
+  }
 
   // downloads: <li><strong>Mp4 360p</strong> <a>Filedon</a> …</li>
   const groups = new Map<string, DownloadGroup>();
@@ -539,6 +555,14 @@ async function odEpisode(slug: string): Promise<EpisodeDetail | null> {
     servers,
     downloads: [...groups.values()],
   };
+}
+
+/** Read the plain video URL from an OtakuDesu "desustream" player page (public page, GET). */
+async function odDirectVideo(embedUrl: string): Promise<string | null> {
+  if (!/desustream\./i.test(embedUrl)) return null;
+  const $ = await load(embedUrl, 3600);
+  const m = $?.html().match(/videoURL\s*=\s*["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i);
+  return m?.[1] || null;
 }
 
 /* ---------- matching a Samehadaku title/episode to the fallback source ---------- */
@@ -576,6 +600,28 @@ export async function findAltAnime(title: string): Promise<Card | null> {
     if (s > score) { score = s; best = c; }
   }
   return score >= 0.6 ? best : null;
+}
+
+/**
+ * Best series on the site for a free-text title (e.g. from the airing schedule): Samehadaku
+ * first, then the fallback source. Returns an anime slug or null.
+ */
+export async function findOnSite(titles: string[]): Promise<string | null> {
+  for (const title of titles.filter(Boolean)) {
+    const words = norm(title).split(" ").filter((w) => !/^\d+$/.test(w)).slice(0, 4).join(" ");
+    if (!words) continue;
+    const r = await search(words).catch(() => null);
+    let best: Card | null = null;
+    let score = 0;
+    for (const c of r?.items || []) {
+      const s = similarity(title, c.title);
+      if (s > score) { score = s; best = c; }
+    }
+    if (best && score >= 0.6) return best.slug;
+    const alt = await findAltAnime(title).catch(() => null);
+    if (alt) return alt.slug;
+  }
+  return null;
 }
 
 /** The fallback episode (od-- slug) matching a title + episode number, or null. */

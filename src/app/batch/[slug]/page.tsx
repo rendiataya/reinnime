@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
-import { getBatch } from "@/lib/scraper";
+import { cleanSlug, getBatch } from "@/lib/scraper";
 import Downloads from "@/components/Downloads";
 import { ShareButton } from "@/components/Actions";
 
 type P = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: P) {
-  const slug = (await params).slug;
+  const slug = cleanSlug((await params).slug);
   const b = await getBatch(slug).catch(() => null);
   if (!b) return { title: "Batch" };
   return {

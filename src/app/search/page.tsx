@@ -38,19 +38,12 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const alt = page === 1 && data.items.length < 3 ? await odSearch(q).catch(() => []) : [];
   const seen = new Set(data.items.map((c) => c.title.toLowerCase()));
   const extra = alt.filter((c) => !seen.has(c.title.toLowerCase()));
-  const items = await withLikes(data.items);
-  const altItems = await withLikes(extra);
+  // fallback results are merged in silently — users just see one list
+  const items = await withLikes([...data.items, ...extra]);
   return (
     <>
       <SectionTitle title={`Hasil untuk “${q}”`} />
-      {items.length > 0 || altItems.length === 0 ? <CardGrid items={items} /> : null}
-      {altItems.length > 0 && (
-        <section className="mt-8">
-          <h2 className="mb-1 font-bold">Dari sumber lain</h2>
-          <p className="muted mb-4 text-xs">Judul ini tidak ditemukan di sumber utama, jadi diambil dari sumber cadangan.</p>
-          <CardGrid items={altItems} />
-        </section>
-      )}
+      <CardGrid items={items} />
       <Pager page={page} hasNext={data.hasNext} make={(p) => `/search?q=${encodeURIComponent(q)}&page=${p}`} />
     </>
   );

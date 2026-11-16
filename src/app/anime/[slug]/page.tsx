@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
-import { episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, type Episode } from "@/lib/scraper";
+import { cleanSlug, episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import {
   DONE_RATIO, EP_SECONDS, getAnimeProgress, getCatalog, getComments, getHistoryEntry, getLikes, inWatchlist, isFavorite,
@@ -35,7 +35,7 @@ function episodeRanges(episodes: Episode[]) {
 }
 
 export async function generateMetadata({ params }: P) {
-  const slug = (await params).slug;
+  const slug = cleanSlug((await params).slug);
   const a = await getAnime(slug).catch(() => null);
   if (!a) return { title: "Anime" };
   const title = `Nonton ${a.title} Sub Indo`;
@@ -53,7 +53,7 @@ export async function generateMetadata({ params }: P) {
 }
 
 export default async function AnimePage({ params, searchParams }: P) {
-  const { slug } = await params;
+  const slug = cleanSlug((await params).slug);
   const { eps } = await searchParams;
   const [a, me] = await Promise.all([getAnime(slug).catch(() => null), getMe()]);
   if (!a) {

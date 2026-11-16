@@ -17,6 +17,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/anime`, changeFrequency: "daily", priority: 0.8, lastModified: now },
     { url: `${SITE_URL}/genre`, changeFrequency: "weekly", priority: 0.6 },
     { url: `${SITE_URL}/batch`, changeFrequency: "daily", priority: 0.6 },
+    { url: `${SITE_URL}/jadwal`, changeFrequency: "daily", priority: 0.7 },
     ...GENRES.map((g) => ({ url: `${SITE_URL}/genre/${g.slug}`, changeFrequency: "daily" as const, priority: 0.5 })),
   ];
 

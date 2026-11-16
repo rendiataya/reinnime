@@ -2,8 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { after } from "next/server";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft, ChevronRight, Heart, List, Repeat } from "lucide-react";
-import { findAltEpisode, getEpisode, isAlt, parseEpisodeSlug } from "@/lib/scraper";
+import { ChevronLeft, ChevronRight, Heart, List } from "lucide-react";
+import { cleanSlug, findAltEpisode, getEpisode, isAlt, parseEpisodeSlug } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import { getCatalog, getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
@@ -22,7 +22,7 @@ async function altEpisodeFor(slug: string, title?: string) {
 }
 
 export async function generateMetadata({ params }: P) {
-  const slug = (await params).slug;
+  const slug = cleanSlug((await params).slug);
   const e = await getEpisode(slug).catch(() => null);
   if (!e) return { title: "Nonton" };
   const title = `Nonton ${e.title} Sub Indo`;
@@ -41,7 +41,7 @@ export async function generateMetadata({ params }: P) {
  * episodes are pre-fetched into the cache after the response is sent.
  */
 export default async function WatchPage({ params, searchParams }: P) {
-  const { slug } = await params;
+  const slug = cleanSlug((await params).slug);
   const { alt } = await searchParams;
   const ep = await getEpisode(slug).catch(() => null);
 
@@ -63,15 +63,8 @@ export default async function WatchPage({ params, searchParams }: P) {
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <Suspense fallback={null}><Tracker ep={{ slug, animeSlug: ep.animeSlug, title: ep.title }} /></Suspense>
-      <Player servers={ep.servers} />
-      <div className="-mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <span className="muted">Sumber: <b className="text-[var(--text)]">{isAlt(slug) ? "OtakuDesu (cadangan)" : "Samehadaku"}</b></span>
-        {!isAlt(slug) && (
-          <Link href={`/watch/${slug}?alt=1`} prefetch={false} className="flex items-center gap-1 font-semibold text-brand-500 hover:underline">
-            <Repeat size={12} /> Video tidak jalan? Coba sumber lain
-          </Link>
-        )}
-      </div>
+      {/* if every server fails, the player silently moves to the same episode on the other source */}
+      <Player servers={ep.servers} altHref={isAlt(slug) || alt ? undefined : `/watch/${encodeURIComponent(slug)}?alt=1`} />
       <div>
         <h1 className="text-xl font-extrabold md:text-2xl">{ep.title}</h1>
         <div className="mt-3 flex flex-wrap items-center gap-2">

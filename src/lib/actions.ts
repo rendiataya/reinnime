@@ -31,8 +31,11 @@ async function requirePerm(perm: Perm) {
   return u;
 }
 
-const okTarget = (t: string) => /^[a-z0-9:_-]{1,200}$/i.test(t);
-const okSlug = (t: string) => /^[a-z0-9_-]{1,200}$/i.test(t);
+// slugs may contain symbols from the source (e.g. "yuru-camp△-season-2"); allow any
+// printable characters except whitespace and URL/HTML-significant ones
+const SLUG_CHARS = "[^\\s/?#%<>\"'\\\\]";
+const okTarget = (t: string) => typeof t === "string" && new RegExp(`^${SLUG_CHARS}{1,220}$`, "u").test(t);
+const okSlug = (t: string) => typeof t === "string" && new RegExp(`^${SLUG_CHARS}{1,200}$`, "u").test(t) && !t.includes(":");
 const okId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 const okUid = (id: string) => /^[0-9a-f]{16}$/.test(id);
 const okItem = (id: string) => /^[a-z0-9_-]{1,40}$/i.test(id);

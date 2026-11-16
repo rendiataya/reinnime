@@ -6,6 +6,8 @@ import { annGiftState, getActiveAnnouncements, getCatalog, getRecommended, saveA
 import { getMe } from "@/lib/me";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/lib/site";
 import AnnouncementBar from "@/components/AnnouncementBar";
+import ScheduleCard from "@/components/ScheduleCard";
+import { DAY_NAMES, getWeekSchedule, todayWIB } from "@/lib/schedule";
 import { withLikes } from "@/lib/withLikes";
 import AnimeCard, { CardGrid } from "@/components/AnimeCard";
 import HeroCarousel from "@/components/HeroCarousel";
@@ -103,6 +105,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
         {latestRaw ? <CardGrid items={latestItems} wide /> : <p className="muted">Gagal memuat data sumber.</p>}
       </section>
 
+      <Suspense fallback={null}>
+        <TodaySchedule />
+      </Suspense>
+
       <section>
         <SectionTitle title="Genre" href="/genre" />
         <div className="no-scrollbar -mx-4 flex gap-2 h-scroll px-4 md:mx-0 md:flex-wrap md:px-0">
@@ -161,6 +167,24 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
         </Suspense>
       </section>
     </div>
+  );
+}
+
+/** "Jadwal Hari Ini": today's airing anime (WIB), streamed in after the rest of Home. */
+async function TodaySchedule() {
+  const day = todayWIB();
+  const week = await getWeekSchedule().catch(() => null);
+  const items = week?.[day] || [];
+  if (!items.length) return null;
+  return (
+    <section>
+      <SectionTitle title={`Jadwal Hari Ini · ${DAY_NAMES[day]}`} href="/jadwal" />
+      <ScrollRow>
+        {items.map((s) => (
+          <ScheduleCard key={s.id} s={s} className="w-28 shrink-0 snap-start sm:w-36 md:w-40" />
+        ))}
+      </ScrollRow>
+    </section>
   );
 }
 
