@@ -142,8 +142,8 @@ export default async function AnimePage({ params, searchParams }: P) {
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section className="surface bordered rounded-2xl border p-4 md:p-5 lg:col-span-2">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
+        <section className="surface bordered min-w-0 rounded-2xl border p-3 sm:p-4 md:p-5 lg:col-span-2">
           <h2 className="mb-3 text-lg font-bold">Daftar Episode ({a.episodes.length})</h2>
           {ranges.length > 1 && (
             <RangeTabs
@@ -152,10 +152,10 @@ export default async function AnimePage({ params, searchParams }: P) {
               hrefOf={`/anime/${slug}?eps=`}
             />
           )}
-          <div className="grid max-h-[560px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+          <div className="grid max-h-[560px] min-w-0 grid-cols-1 gap-2 overflow-y-auto overflow-x-hidden pr-1 sm:grid-cols-2">
             {shown.map((e) => (
               <Link key={e.slug} href={`/watch/${e.slug}`} className="surface-2 group flex items-center gap-3 rounded-xl p-2 hover:ring-1 hover:ring-brand-500">
-                <div className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-black/20 sm:w-32">
+                <div className="relative aspect-video w-[42%] max-w-28 shrink-0 overflow-hidden rounded-lg bg-black/20 sm:w-32 sm:max-w-32">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={thumbs[e.slug] || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${thumbs[e.slug] ? "" : "opacity-60 blur-[1px]"}`} />
                   <span className="absolute bottom-1 left-1 rounded bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">EP {e.number || "?"}</span>
@@ -174,7 +174,7 @@ export default async function AnimePage({ params, searchParams }: P) {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="line-clamp-2 text-sm font-medium group-hover:text-brand-500">
+                  <p className="line-clamp-2 text-[13px] font-medium sm:text-sm group-hover:text-brand-500">
                     {e.title.replace(a.title, "").trim() || e.title}
                   </p>
                   <p className="muted mt-0.5 text-xs">{e.date}</p>
@@ -184,13 +184,13 @@ export default async function AnimePage({ params, searchParams }: P) {
           </div>
         </section>
         {a.info.length > 0 && (
-          <section className="surface bordered h-fit rounded-2xl border p-4 md:p-5">
+          <section className="surface bordered h-fit min-w-0 rounded-2xl border p-4 md:p-5">
             <h2 className="mb-3 text-lg font-bold">Informasi</h2>
             <dl className="space-y-2 text-sm">
               {a.info.map((i) => (
                 <div key={i.label} className="flex gap-3">
                   <dt className="muted w-28 shrink-0">{i.label}</dt>
-                  <dd className="min-w-0 font-medium">{i.value}</dd>
+                  <dd className="min-w-0 break-words font-medium">{i.value}</dd>
                 </div>
               ))}
             </dl>
