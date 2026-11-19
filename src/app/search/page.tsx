@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { altSearch, search, GENRES } from "@/lib/scraper";
+import { Suspense } from "react";
+import { altSearch, search, titleKey, GENRES } from "@/lib/scraper";
 import { CardGrid } from "@/components/AnimeCard";
 import { withLikes } from "@/lib/withLikes";
 import Pager from "@/components/Pager";
@@ -33,20 +34,50 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     );
   }
 
-  const data = await search(q, page).catch(() => ({ items: [], page, hasNext: false }));
-  // Samehadaku empty or down → also look on the fallback source (OtakuDesu)
-  const alt = page === 1 && data.items.length < 3 ? await altSearch(q).catch(() => []) : [];
-  // compare titles ignoring symbols/spaces ("Yuru Camp△ Season 3" = "Yuru Camp Season 3")
-  const key = (t: string) => t.toLowerCase().replace(/\b(sub(title)?\s*indo(nesia)?)\b/g, "").replace(/[^a-z0-9]+/g, "");
-  const seen = new Set(data.items.map((c) => key(c.title)));
-  const extra = alt.filter((c) => !seen.has(key(c.title)));
-  // fallback results are merged in silently — users just see one list
-  const items = await withLikes([...data.items, ...extra]);
   return (
     <>
       <SectionTitle title={`Hasil untuk “${q}”`} />
+      {/* the heading + skeleton paint at once; results stream in when the sources answer */}
+      <Suspense key={`${q}|${page}`} fallback={<ResultsSkeleton />}>
+        <Results q={q} page={page} />
+      </Suspense>
+    </>
+  );
+}
+
+async function Results({ q, page }: { q: string; page: number }) {
+  // ask every source at the same time (fallbacks are only used when Samehadaku has little)
+  const altP = page === 1 ? altSearch(q).catch(() => []) : Promise.resolve([]);
+  const data = await search(q, page).catch(() => ({ items: [], page, hasNext: false }));
+  const alt = data.items.length < 6 ? await altP : [];
+  // one card per series: the same anime from another site (e.g. "ReLife" / "ReLife BD",
+  // "Yuru Camp△ Season 3" / "Yuru Camp Season 3") is merged into the first source's card
+  const seen = new Set<string>();
+  const merged = [...data.items, ...alt].filter((c) => {
+    const k = titleKey(c.title);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const items = await withLikes(merged);
+  if (!items.length) return <p className="muted py-10 text-center text-sm">Tidak ada hasil. Coba kata kunci lain.</p>;
+  return (
+    <>
       <CardGrid items={items} />
       <Pager page={page} hasNext={data.hasNext} make={(p) => `/search?q=${encodeURIComponent(q)}&page=${p}`} />
     </>
+  );
+}
+
+function ResultsSkeleton() {
+  return (
+    <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6" aria-busy="true" aria-label="Mencari…">
+      {Array.from({ length: 10 }, (_, i) => (
+        <div key={i} className="space-y-2">
+          <div className="surface-2 aspect-[3/4] animate-pulse rounded-2xl" />
+          <div className="surface-2 h-4 w-3/4 animate-pulse rounded" />
+        </div>
+      ))}
+    </div>
   );
 }

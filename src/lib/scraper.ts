@@ -834,7 +834,7 @@ export async function altSearch(q: string): Promise<Card[]> {
   const [yl, od, op] = await Promise.all([ylSearch(q).catch(() => []), odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
   const seen = new Set<string>();
   const merged = [...yl, ...od, ...op].filter((c) => {
-    const k = norm(c.title);
+    const k = titleKey(c.title);
     if (seen.has(k) || !c.image) return false;
     seen.add(k);
     return true;
@@ -1128,4 +1128,20 @@ async function ylEpisode(id: string): Promise<EpisodeDetail | null> {
 export function parseEpisodeSlug(slug: string) {
   const m = slug.match(/^(.*?)-episode-([\d.]+)/i);
   return m ? { title: m[1].replace(/-/g, " "), number: m[2] } : null;
+}
+
+/**
+ * Identity of a series across sources, ignoring release tags and spelling noise:
+ * "ReLife BD" = "ReLIFE", "Yuru Camp△ Season 3" = "Yuru Camp S3" = "Yuru Camp 3rd Season".
+ * Words that change *which* series it is (movie, special, ova, part 2…) are kept.
+ */
+export function titleKey(title: string) {
+  return title
+    .toLowerCase()
+    .replace(/[\[(].*?[\])]/g, " ") // "(TV)", "[BD]"
+    .replace(/\b(sub(title)?\s*indo(nesia)?|bd|blu-?ray|batch|uncensored|end|tamat|complete[d]?|hd|fhd|x26[45])\b/g, " ")
+    .replace(/\b(\d+)(st|nd|rd|th)\s+season\b/g, " season $1 ")
+    .replace(/\bs(\d+)\b/g, " season $1 ")
+    .replace(/\bseason\s+1\b/g, " ")
+    .replace(/[^a-z0-9]+/g, "");
 }
