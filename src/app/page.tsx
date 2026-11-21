@@ -78,7 +78,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
     <div className="space-y-8 md:space-y-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <h1 className="sr-only">{SITE_NAME} — {SITE_TAGLINE}</h1>
-      <div className="-mb-4 md:-mb-6"><Suspense fallback={null}><StreakBar /></Suspense></div>
+      <div className="relative z-10"><Suspense fallback={null}><StreakBar /></Suspense></div>
       {announcements.length > 0 && (
         <AnnouncementBar items={announcements} gifts={annGifts} catalog={catalog || undefined} authed={!!me} />
       )}
