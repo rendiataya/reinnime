@@ -121,6 +121,9 @@ export type Profile = {
   blocked: boolean;
   createdAt: number;
   lastSeen: number;
+  streak: number; // days in a row with watch time (0 = broken)
+  streakToday: boolean; // already watched today (WIB)
+  streakBest: number;
 };
 
 const ids = (v: unknown): string[] => {
@@ -158,7 +161,63 @@ function toProfile(uid: string, h: Record<string, unknown> | null, fallback?: { 
     blocked: h?.blocked === true || h?.blocked === "1" || h?.blocked === 1,
     createdAt: Number(h?.createdAt || 0),
     lastSeen: Number(h?.lastSeen || 0),
+    ...streakOf(h),
+    streakBest: Number(h?.streakBest || 0),
   };
+}
+
+/* ---------- watch streak (days in a row with real watch time, WIB calendar) ---------- */
+/** "2026-11-21" for a timestamp, in WIB (UTC+7). */
+export const wibDay = (ts = Date.now()) => new Date(ts + 7 * 3600e3).toISOString().slice(0, 10);
+const dayBefore = (day: string) => new Date(Date.parse(`${day}T12:00:00Z`) - 86400e3).toISOString().slice(0, 10);
+
+/** Live streak from the stored counter: still alive if the last watch day is today or yesterday. */
+export function streakOf(h: Record<string, unknown> | null) {
+  const n = Number(h?.streak || 0);
+  const last = String(h?.streakDay || "");
+  const today = wibDay();
+  if (!n || !last) return { streak: 0, streakToday: false };
+  if (last === today) return { streak: n, streakToday: true };
+  if (last === dayBefore(today)) return { streak: n, streakToday: false };
+  return { streak: 0, streakToday: false };
+}
+
+/**
+ * One-time backfill for accounts that watched before streaks existed: rebuild the
+ * run of consecutive days from the watch history timestamps (+ the last heartbeat).
+ */
+async function ensureStreak(uid: string, h: Record<string, unknown> | null) {
+  if (!h || h.streakInit) return h;
+  const hist = (await db.hgetall(`hist:${uid}`)) || {};
+  const days = new Set(Object.values(hist).map((v) => wibDay(parse<HistEntry>(v).updatedAt || 0)));
+  if (Number(h.lastBeat || 0) && Number(h.watchSec || 0) > 0) days.add(wibDay(Number(h.lastBeat)));
+  const sorted = [...days].filter((d) => d > "2000").sort().reverse();
+  let streak = 0;
+  let day = sorted[0];
+  const best = { n: 0, cur: 0, prev: "" };
+  for (const d of [...sorted].reverse()) {
+    best.cur = best.prev && dayBefore(d) === best.prev ? best.cur + 1 : 1;
+    best.n = Math.max(best.n, best.cur);
+    best.prev = d;
+  }
+  if (day) {
+    streak = 1;
+    while (days.has(dayBefore(day))) { streak++; day = dayBefore(day); }
+  }
+  const patch = { streakInit: 1, streak, streakDay: sorted[0] || "", streakBest: Math.max(best.n, Number(h.streakBest || 0)) };
+  await db.hset(`u:${uid}`, patch);
+  return { ...h, ...patch };
+}
+
+/** Count today as a watch day (called when real watch time is credited). */
+async function markWatchDay(uid: string, h: Record<string, unknown>) {
+  const today = wibDay();
+  const last = String(h.streakDay || "");
+  if (last === today) return h;
+  const streak = last === dayBefore(today) ? Number(h.streak || 0) + 1 : 1;
+  const patch = { streak, streakDay: today, streakBest: Math.max(streak, Number(h.streakBest || 0)), streakInit: 1 };
+  await db.hset(`u:${uid}`, patch);
+  return { ...h, ...patch };
 }
 
 export const isMuted = (p: Pick<Profile, "mutedUntil">) => p.mutedUntil > Date.now();
@@ -184,7 +243,7 @@ export async function touchUser(email: string, google: { name?: string | null; i
 /** Current user's profile (one read) + register/refresh them in the user list. */
 export async function loadMe(email: string, google: { name?: string | null; image?: string | null }) {
   const uid = uidOf(email);
-  const h = await db.hgetall(`u:${uid}`);
+  const h = await ensureStreak(uid, await db.hgetall(`u:${uid}`)).catch(() => null) ?? await db.hgetall(`u:${uid}`);
   const granted = await touchUser(email, google, h).catch(() => false);
   // re-read so freshly granted items show up on this very request
   return toProfile(uid, granted ? await db.hgetall(`u:${uid}`) : h, google);
@@ -210,7 +269,7 @@ export async function listUsers() {
 
 export async function getProfileByUid(uid: string) {
   const h = await db.hgetall(`u:${uid}`);
-  return h ? toProfile(uid, h) : null;
+  return h ? toProfile(uid, await ensureStreak(uid, h).catch(() => h)) : null;
 }
 
 /* ---------- moderation ---------- */
@@ -414,7 +473,10 @@ export async function getProfile(email: string, fallback?: { name?: string | nul
 
 export async function getProfiles(uids: string[]): Promise<Record<string, Profile>> {
   const unique = [...new Set(uids)];
-  const rows = await Promise.all(unique.map((u) => db.hgetall(`u:${u}`)));
+  const rows = await Promise.all(unique.map(async (u) => {
+    const h = await db.hgetall(`u:${u}`);
+    return ensureStreak(u, h).catch(() => h);
+  }));
   return Object.fromEntries(unique.map((u, i) => [u, toProfile(u, rows[i])]));
 }
 
@@ -446,7 +508,9 @@ export async function addWatchBeat(email: string) {
   if (gap > 150) return { profile: toProfile(uid, h), credit: 0 }; // tab was idle / closed — don't credit the gap
   await db.hincrby(key, "watchSec", credit);
   const before = toProfile(uid, h);
-  const after = toProfile(uid, { ...h, watchSec: Number(h.watchSec || 0) + credit });
+  const h2 = await markWatchDay(uid, (await ensureStreak(uid, h).catch(() => h)) || h);
+  const after = toProfile(uid, { ...h2, watchSec: Number(h.watchSec || 0) + credit });
+  if (after.streak !== before.streak) await bumpVersion(); // streak shows on home / comments
   if (after.level > before.level) await bumpVersion(); // level-up shows next to the name
   return { profile: after, credit };
 }
@@ -652,6 +716,7 @@ export type Comment = {
   text: string;
   at: number;
   level: number;
+  streak: number;
   dev: boolean;
   tags: string[];
   banner?: string;
@@ -677,6 +742,7 @@ function view(c: StoredComment, p: Profile | undefined, extra: Pick<Comment, "li
     name: p?.name && p.name !== "User" ? p.name : c.name,
     image: p?.image || c.image,
     level: p?.level || 1,
+    streak: p?.streak || 0,
     dev: !!p?.dev,
     tags: p?.tag ? [p.tag] : [], // only the one tag the author chose to show
     banner: p?.banner,

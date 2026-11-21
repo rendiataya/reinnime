@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Ban, CalendarDays, Clock, MessageSquare, Pencil } from "lucide-react";
+import { Ban, CalendarDays, Clock, Flame, MessageSquare, Pencil } from "lucide-react";
 import { getCatalog, getFavorites, getHistory, getProfileByUid, isProtected, levelInfo } from "@/lib/db";
 import HistoryList from "@/components/HistoryList";
 import { History as HistoryIcon } from "lucide-react";
@@ -55,7 +55,7 @@ export default async function PublicProfile({ params }: P) {
             )}
           </div>
           <h1 className="mt-3 text-xl">
-            <UserBadge name={p.name} level={p.level} dev={p.dev} tags={tags} />
+            <UserBadge name={p.name} level={p.level} dev={p.dev} tags={tags} streak={p.streak} />
           </h1>
           <p className="muted mt-1 flex items-center gap-1.5 text-xs">
             <CalendarDays size={13} />
@@ -77,7 +77,8 @@ export default async function PublicProfile({ params }: P) {
               <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.round(lv.progress * 100)}%` }} />
             </div>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-2">
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold text-orange-500"><Flame size={16} className={p.streak ? "fill-orange-500" : ""} />{p.streak}</p><p className="muted text-[11px]">Streak hari</p></div>
             <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold"><Clock size={16} />{hours}j {mins}m</p><p className="muted text-[11px]">Waktu nonton</p></div>
             <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold"><MessageSquare size={16} />{p.comments}</p><p className="muted text-[11px]">Komentar</p></div>
           </div>

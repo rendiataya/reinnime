@@ -13,6 +13,7 @@ import AnimeCard, { CardGrid } from "@/components/AnimeCard";
 import HeroCarousel from "@/components/HeroCarousel";
 import ScrollRow from "@/components/ScrollRow";
 import SectionTitle from "@/components/SectionTitle";
+import StreakBar from "@/components/StreakBar";
 
 export const revalidate = 300;
 export const metadata = { alternates: { canonical: "/" } };
@@ -77,6 +78,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
     <div className="space-y-8 md:space-y-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <h1 className="sr-only">{SITE_NAME} — {SITE_TAGLINE}</h1>
+      <div className="-mb-4 md:-mb-6"><Suspense fallback={null}><StreakBar /></Suspense></div>
       {announcements.length > 0 && (
         <AnnouncementBar items={announcements} gifts={annGifts} catalog={catalog || undefined} authed={!!me} />
       )}

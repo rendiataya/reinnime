@@ -20,7 +20,7 @@ async function toAvatarDataUrl(file: File): Promise<string> {
   return c.toDataURL("image/jpeg", 0.4);
 }
 
-export default function ProfileEditor({ name, image, level, dev }: { name: string; image?: string; level: number; dev: boolean }) {
+export default function ProfileEditor({ name, image, level, dev, streak = 0 }: { name: string; image?: string; level: number; dev: boolean; streak?: number }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(name);
@@ -72,7 +72,7 @@ export default function ProfileEditor({ name, image, level, dev }: { name: strin
           }}
         />
         <div className="min-w-0">
-          <UserBadge name={name} level={level} dev={dev} className="text-lg" />
+          <UserBadge name={name} level={level} dev={dev} streak={streak} className="text-lg" />
           <div className="mt-2 flex gap-3 text-xs">
             <button type="button" onClick={() => fileRef.current?.click()} className="font-semibold text-brand-500">Ganti foto</button>
             {preview && (

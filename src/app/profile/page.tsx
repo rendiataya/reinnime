@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LogOut, Bookmark, Package, ListVideo, Settings, Star } from "lucide-react";
+import { LogOut, Bookmark, Package, ListVideo, Settings, Star, Flame } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { History as HistoryIcon, LayoutDashboard, LayoutGrid, User as UserIcon } from "lucide-react";
 import { getCatalog, getFavorites, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
@@ -40,7 +40,7 @@ export default async function ProfilePage() {
   const stat = "surface-2 rounded-xl p-3 text-center";
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <ProfileEditor name={me.name} image={me.image} level={me.level} dev={me.dev} />
+      <ProfileEditor name={me.name} image={me.image} level={me.level} dev={me.dev} streak={me.streak} />
       <Link href={`/u/${me.uid}`} className={row}><UserIcon size={18} className="text-brand-500" /> Lihat profil publik saya</Link>
       <FavoritesSection items={favs} own />
       <TagPicker
@@ -66,7 +66,8 @@ export default async function ProfilePage() {
         <p className="muted mt-2 text-xs">
           +1 XP tiap 1 menit menonton, +{XP_PER_COMMENT} XP tiap komentar. {lv.next - me.xp} XP lagi ke Level {lv.level + 1}.
         </p>
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold text-orange-500"><Flame size={17} className={me.streak ? "fill-orange-500" : ""} />{me.streak}</p><p className="muted text-[11px]">Streak (terbaik {Math.max(me.streakBest, me.streak)})</p></div>
           <div className={stat}><p className="text-lg font-extrabold">{hours}j {mins}m</p><p className="muted text-[11px]">Waktu nonton</p></div>
           <div className={stat}><p className="text-lg font-extrabold">{me.comments}</p><p className="muted text-[11px]">Komentar</p></div>
           <div className={stat}><p className="text-lg font-extrabold">{wl.length}</p><p className="muted text-[11px]">Watchlist</p></div>

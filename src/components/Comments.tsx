@@ -223,7 +223,7 @@ function Item({
           <div className="flex items-start gap-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
               <Link href={`/u/${c.uid}`} className="min-w-0 hover:underline">
-                <UserBadge name={c.name} level={c.level} dev={c.dev} tags={tags} />
+                <UserBadge name={c.name} level={c.level} dev={c.dev} tags={tags} streak={c.streak} />
               </Link>
               <span className={`text-xs ${banner ? "text-white/70" : "muted"}`}>{ago(c.at)}</span>
               {canMod && c.blocked && <span className="rounded bg-red-500 px-1.5 text-[10px] font-bold text-white">DIBLOKIR</span>}
