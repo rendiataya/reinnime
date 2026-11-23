@@ -2,7 +2,7 @@ import Link from "next/link";
 import { LogOut, Bookmark, Package, ListVideo, Settings, Star, Flame } from "lucide-react";
 import { auth, signOut } from "@/auth";
 import { History as HistoryIcon, LayoutDashboard, LayoutGrid, User as UserIcon } from "lucide-react";
-import { getCatalog, getFavorites, getWatchlist, levelInfo, XP_PER_COMMENT } from "@/lib/db";
+import { getCatalog, getFavorites, getWatchlist, levelInfo, SECONDS_PER_XP, XP_PER_COMMENT } from "@/lib/db";
 import FavoritesSection from "@/components/FavoritesSection";
 import { can } from "@/lib/perms";
 import BannerPicker from "./BannerPicker";
@@ -64,7 +64,7 @@ export default async function ProfilePage() {
           <div className="h-full rounded-full bg-brand-500 transition-all" style={{ width: `${Math.round(lv.progress * 100)}%` }} />
         </div>
         <p className="muted mt-2 text-xs">
-          +1 XP tiap 1 menit menonton, +{XP_PER_COMMENT} XP tiap komentar. {lv.next - me.xp} XP lagi ke Level {lv.level + 1}.
+          +{Math.round(60 / SECONDS_PER_XP)} XP tiap 1 menit menonton, +{XP_PER_COMMENT} XP tiap komentar. {lv.next - me.xp} XP lagi ke Level {lv.level + 1}.
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           <div className={stat}><p className="flex items-center justify-center gap-1 text-lg font-extrabold text-orange-500"><Flame size={17} className={me.streak ? "fill-orange-500" : ""} />{me.streak}</p><p className="muted text-[11px]">Streak (terbaik {Math.max(me.streakBest, me.streak)})</p></div>

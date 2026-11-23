@@ -90,8 +90,8 @@ const DEV_UIDS = new Set(
   (process.env.DEV_EMAILS || "").split(",").map((e) => e.trim()).filter(Boolean).map(uidOf),
 );
 
-export const XP_PER_COMMENT = 10;
-export const SECONDS_PER_XP = 60; // 1 XP per minute watched
+export const XP_PER_COMMENT = 5;
+export const SECONDS_PER_XP = 6; // 10 XP per minute watched
 
 export function levelInfo(xp: number) {
   // XP needed to *reach* level L = 10 * (L-1)^2  → Lv2 @10, Lv3 @40, Lv5 @160, Lv10 @810
