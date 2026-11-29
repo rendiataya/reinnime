@@ -65,7 +65,16 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
   const byRes = useMemo(() => {
     const m = new Map<string, Server[]>();
     for (const s of servers) m.set(s.resolution, [...(m.get(s.resolution) || []), s]);
+    // within a resolution, direct files first: they play in ReinNime's own player
+    for (const [r, list] of m) m.set(r, [...list.filter((s) => s.kind === "mp4"), ...list.filter((s) => s.kind !== "mp4")]);
     return m;
+  }, [servers]);
+
+  // start on a direct file if there is one (720p is the sweet spot: sharp, and the big
+  // 1080p files are the first to hit free-host bandwidth limits), else the first server
+  const startRes = useMemo(() => {
+    const mp4 = new Set(servers.filter((s) => s.kind === "mp4").map((s) => s.resolution));
+    return ["720p", "1080p", "480p", "360p"].find((r) => mp4.has(r)) || [...mp4][0] || servers[0]?.resolution;
   }, [servers]);
 
   // highest numeric first; "Auto" (unknown resolution) goes last as the final fallback
@@ -74,7 +83,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
     [byRes],
   );
 
-  const [res, setRes] = useState(servers[0]?.resolution);
+  const [res, setRes] = useState(startRes);
   const [idx, setIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
