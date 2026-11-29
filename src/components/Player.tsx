@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronDown, Maximize, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { probeServersAction } from "@/lib/actions";
+import VideoPlayer from "./VideoPlayer";
 
 type Server = { name: string; url: string; resolution: string; kind?: "iframe" | "mp4" };
 
@@ -151,10 +152,12 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
   // fullscreen button) goes fullscreen on a phone/tablet, lock the screen to landscape;
   // release the lock when leaving fullscreen. Android supports this; iOS ignores it.
   const frameBox = useRef<HTMLDivElement>(null);
+  const [isFs, setIsFs] = useState(false);
   useEffect(() => {
     const onChange = () => {
       const el = fsElement();
       const ours = !!el && !!frameBox.current && (el === frameBox.current || frameBox.current.contains(el));
+      setIsFs(ours);
       if (ours && isTouch()) lockLandscape();
       else if (!el) unlockOrientation();
     };
@@ -184,16 +187,16 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
     <div>
       <div ref={frameBox} className="relative aspect-video overflow-hidden rounded-2xl bg-black">
         {current.kind === "mp4" ? (
-          // direct file → our own native player (seekable, real fullscreen, no third-party iframe)
-          <video
+          // direct file → ReinNime's own player (custom controls, resume, skip intro…)
+          <VideoPlayer
             key={current.url}
             src={current.url}
-            controls
-            playsInline
-            preload="metadata"
-            onLoadedMetadata={() => setLoaded(true)}
+            resumeKey={typeof window === "undefined" ? "" : window.location.pathname}
+            quality={{ current: res!, options: resolutions.filter((r) => live(r).length), onPick: pick }}
+            isFullscreen={isFs}
+            onFullscreen={() => toggleFullscreen(frameBox.current)}
+            onLoaded={() => setLoaded(true)}
             onError={() => fallback("Video gagal dimuat.")}
-            className="absolute inset-0 h-full w-full bg-black"
           />
         ) : (
           <iframe
@@ -206,7 +209,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
             referrerPolicy="no-referrer"
           />
         )}
-        {!loaded && (
+        {!loaded && current.kind !== "mp4" && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <span className="h-10 w-10 animate-spin rounded-full border-4 border-white/20 border-t-brand-500" />
           </div>
