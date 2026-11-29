@@ -83,7 +83,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
     [byRes],
   );
 
-  const [res, setRes] = useState(startRes);
+  const [res, setRes] = useState(servers[0]?.resolution ?? startRes);
   const [idx, setIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
