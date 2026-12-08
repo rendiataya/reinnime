@@ -1,5 +1,5 @@
 "use client";
-import { AlertTriangle, ChevronDown, Maximize, RotateCw } from "lucide-react";
+import { AlertTriangle, ChevronDown, Maximize, Minimize, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { probeServersAction } from "@/lib/actions";
@@ -194,7 +194,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
 
   return (
     <div>
-      <div ref={frameBox} className="relative aspect-video overflow-hidden rounded-2xl bg-black">
+      <div ref={frameBox} className="group/frame relative aspect-video overflow-hidden rounded-2xl bg-black">
         {current.kind === "mp4" ? (
           // direct file → ReinNime's own player (custom controls, resume, skip intro…)
           <VideoPlayer
@@ -217,6 +217,18 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
             allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
             referrerPolicy="no-referrer"
           />
+        )}
+        {current.kind !== "mp4" && (
+          // Some hosts' own fullscreen button is broken when embedded (e.g. Doodstream);
+          // this one fullscreens our wrapper, which always works
+          <button
+            onClick={() => toggleFullscreen(frameBox.current)}
+            aria-label="Layar penuh"
+            title="Layar penuh"
+            className="absolute right-2 top-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur transition hover:bg-brand-500 group-hover/frame:opacity-100 max-md:opacity-100"
+          >
+            {isFs ? <Minimize size={17} /> : <Maximize size={17} />}
+          </button>
         )}
         {!loaded && current.kind !== "mp4" && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
