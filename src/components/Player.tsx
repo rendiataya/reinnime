@@ -162,6 +162,20 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
   // release the lock when leaving fullscreen. Android supports this; iOS ignores it.
   const frameBox = useRef<HTMLDivElement>(null);
   const [isFs, setIsFs] = useState(false);
+  // "F" toggles fullscreen for embedded players too (ReinNime's own player handles its keys).
+  // Keys pressed while the provider's iframe has focus go to that iframe, not to us.
+  const isMp4 = current?.kind === "mp4";
+  useEffect(() => {
+    if (isMp4) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable=true]")) return;
+      e.preventDefault();
+      toggleFullscreen(frameBox.current);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isMp4]);
   useEffect(() => {
     const onChange = () => {
       const el = fsElement();
@@ -224,7 +238,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
           <button
             onClick={() => toggleFullscreen(frameBox.current)}
             aria-label="Layar penuh"
-            title="Layar penuh"
+            title="Layar penuh (F)"
             className="absolute right-2 top-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur transition hover:bg-brand-500 group-hover/frame:opacity-100 max-md:opacity-100"
           >
             {isFs ? <Minimize size={17} /> : <Maximize size={17} />}
