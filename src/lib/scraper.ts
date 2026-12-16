@@ -1,5 +1,6 @@
 import "server-only";
 import * as cheerio from "cheerio";
+import crypto from "node:crypto";
 import https from "node:https";
 import { unstable_cache } from "next/cache";
 
@@ -418,9 +419,15 @@ export async function getBatchList(page = 1): Promise<Paged<Card>> {
 }
 
 export async function getAnime(slug: string): Promise<AnimeDetail | null> {
+  if (slug.startsWith(KN)) return knAnime(slug.slice(KN.length));
   if (slug.startsWith(YLP)) return ylAnime(slug.slice(YLP.length));
   if (slug.startsWith(OPP)) return opAnime(slug.slice(OPP.length));
-  if (isAlt(slug)) return odAnime(slug.slice(ALT.length));
+  if (slug.startsWith(ALT)) return odAnime(slug.slice(ALT.length));
+  return shAnime(slug);
+}
+
+/** Samehadaku series page (the unprefixed/default source). */
+async function shAnime(slug: string): Promise<AnimeDetail | null> {
   const $ = await load(`/anime/${encodeURIComponent(cleanSlug(slug))}/`, 900);
   if (!$) return null;
   const main = $("main");
@@ -501,9 +508,15 @@ function parseDownloads($: $T): DownloadGroup[] {
 }
 
 export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
+  if (slug.startsWith(KN)) return knEpisode(slug.slice(KN.length));
   if (slug.startsWith(YLP)) return ylEpisode(slug.slice(YLP.length));
   if (slug.startsWith(OPP)) return opEpisode(slug.slice(OPP.length));
-  if (isAlt(slug)) return odEpisode(slug.slice(ALT.length));
+  if (slug.startsWith(ALT)) return odEpisode(slug.slice(ALT.length));
+  return shEpisode(slug);
+}
+
+/** Samehadaku episode page (the unprefixed/default source). */
+async function shEpisode(slug: string): Promise<EpisodeDetail | null> {
   const $ = await load(`/${encodeURIComponent(cleanSlug(slug))}/`, 1800);
   if (!$) return null;
   const servers: EpisodeDetail["servers"] = [];
@@ -555,14 +568,389 @@ export const GENRES: { slug: string; name: string }[] = [
 ].map((n) => ({ name: n, slug: n.toLowerCase().replace(/ /g, "-") }));
 
 /* =====================================================================================
+ * Primary source: Kuronime (Inertia/Svelte site). Slugs are namespaced with "kn--".
+ * Pages are read from the embedded Inertia JSON; the player state comes from an
+ * ECDH-encrypted API (see knSession). 720p and 1080p are resolved on every host so the
+ * player can fall back between servers at the same resolution. The API is rate limited
+ * (~120 calls per window), so lookups are cached and only HD qualities are fetched.
+ * ===================================================================================== */
+export const KN = "kn--";
+const KNB = (process.env.KURONIME_BASE || "https://kuronime.sbs").replace(/\/$/, "");
+/** `<html data-key-namespace>` — part of Kuronime's response-key derivation. */
+const KN_NS = "kuro";
+
+const knClean = (s?: string) =>
+  clean(s).replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
+
+type KnProps = Record<string, unknown>;
+
+/** Read the Inertia payload (`<script data-page="app" type="application/json">`). */
+function knPageProps(html: string): KnProps | null {
+  const m = html.match(/<script[^>]*data-page="app"[^>]*>([\s\S]*?)<\/script>/i);
+  if (!m) return null;
+  try {
+    const page = JSON.parse(m[1]) as { props?: KnProps };
+    return page && typeof page === "object" && page.props ? page.props : null;
+  } catch {
+    return null;
+  }
+}
+
+const knHtml = (path: string, revalidate = 900) =>
+  unstable_cache(
+    async () => {
+      const url = path.startsWith("http") ? path : KNB + path;
+      const r = await fetch(url, {
+        headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "id,en;q=0.8" },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (r.status === 404) return null;
+      if (!r.ok) throw new Error(`Gagal mengambil ${url}: ${r.status}`);
+      return r.text();
+    },
+    ["kn-html", path],
+    { revalidate },
+  )();
+
+type KnAnime = {
+  slug?: string;
+  title?: string;
+  poster?: string;
+  banner?: string;
+  description?: string;
+  status?: string;
+  type?: string;
+  year?: number;
+  premiered?: string;
+  duration?: string;
+  rating?: string;
+  score?: number;
+  genres?: { label?: string; href?: string }[];
+  studios?: { label?: string }[];
+};
+type KnEpisode = {
+  slug?: string;
+  number?: number | string;
+  title?: string;
+  cover?: string;
+  publishedDate?: string;
+};
+
+/** Cards from one Kuronime archive/search page (`/anime?q=…`). */
+function knCards(props: KnProps | null): Card[] {
+  const list = Array.isArray(props?.anime) ? (props.anime as KnAnime[]) : [];
+  return list
+    .map((a): Card => ({
+      slug: KN + (a.slug || ""),
+      kind: "anime",
+      title: clean(a.title),
+      image: a.poster || "",
+      type: a.type || undefined,
+      status: a.status || undefined,
+      score: a.score != null ? String(a.score) : undefined,
+    }))
+    .filter((c) => !!c.slug && c.slug !== KN && !!c.title);
+}
+
+/** Search Kuronime (the archive page filters with `q`). */
+export async function knSearch(query: string, page = 1): Promise<Card[]> {
+  const q = new URLSearchParams({ q: query });
+  if (page > 1) q.set("page", String(page));
+  const html = await knHtml(`/anime?${q}`, 1800).catch(() => null);
+  return html ? knCards(knPageProps(html)) : [];
+}
+
+const knAnime = (slug: string) =>
+  unstable_cache(
+    async (): Promise<AnimeDetail | null> => {
+      const html = await knHtml(`/anime/${encodeURIComponent(cleanSlug(slug))}?ref=single_page`, 900).catch(() => null);
+      const props = html ? knPageProps(html) : null;
+      const a = props?.anime as KnAnime | undefined;
+      const list = Array.isArray(props?.episodes) ? (props.episodes as KnEpisode[]) : [];
+      if (!a?.slug || !list.length) return null;
+
+      // the archive returns episodes oldest → newest; the app expects newest first
+      const episodes: Episode[] = [...list].reverse().map((e) => ({
+        slug: KN + (e.slug || ""),
+        title: knClean(e.title) || `Episode ${e.number ?? ""}`,
+        number: String(e.number ?? ""),
+        date: clean(e.publishedDate),
+        image: e.cover || undefined,
+      })).filter((e) => e.slug !== KN);
+
+      const genres = (Array.isArray(a.genres) ? a.genres : [])
+        .map((g) => ({
+          slug: slugOf(g.href || "") || clean(g.label).toLowerCase().replace(/\s+/g, "-"),
+          name: clean(g.label),
+        }))
+        .filter((g) => !!g.name);
+
+      const info: { label: string; value: string }[] = [];
+      const add = (label: string, value?: string | number | null) => {
+        const v = value == null ? "" : clean(String(value));
+        if (v) info.push({ label, value: v });
+      };
+      add("Tipe", a.type);
+      add("Status", a.status);
+      add("Tahun", a.year);
+      add("Musim", a.premiered);
+      add("Durasi", a.duration);
+      add("Rating", a.rating);
+      add("Studio", (Array.isArray(a.studios) ? a.studios : []).map((s) => s.label).filter(Boolean).join(", "));
+
+      return {
+        slug: KN + slug,
+        title: knClean(a.title) || slug,
+        image: a.poster || a.banner || "",
+        synopsis: clean(a.description),
+        score: a.score != null ? String(a.score) : "",
+        genres,
+        info,
+        episodes,
+      };
+    },
+    ["kn-anime", slug],
+    { revalidate: 900 },
+  )();
+
+const knB64 = (buf: Buffer) => buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const knUnb64 = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+
+type KnEnvelope = { v: number; k: string; n: string; c: string };
+
+/** Decrypt a version-1 response: ECDH → HKDF-SHA256 → AES-256-GCM. */
+function knDecrypt(env: KnEnvelope, priv: Buffer, pubRaw: Buffer, endpoint: string): unknown {
+  const shared = crypto.createECDH("prime256v1");
+  shared.setPrivateKey(priv);
+  const secret = shared.computeSecret(knUnb64(env.k));
+  const key = Buffer.from(crypto.hkdfSync("sha256", secret, pubRaw, `${KN_NS}-response-v1:${endpoint}`, 32));
+  const data = knUnb64(env.c);
+  const iv = knUnb64(env.n);
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+  decipher.setAAD(Buffer.from(`v1:${endpoint}`));
+  decipher.setAuthTag(data.subarray(data.length - 16));
+  const plain = Buffer.concat([decipher.update(data.subarray(0, data.length - 16)), decipher.final()]);
+  return JSON.parse(plain.toString("utf8"));
+}
+
+type KnPost = (endpoint: string, slug: string, extra?: Record<string, unknown>) => Promise<unknown>;
+
+/** `/api/v1/episodes/...` allows ~120 requests per window; stop asking once we are blocked. */
+let knBlockedUntil = 0;
+let knCachedSession: { at: number; post: KnPost } | null = null;
+
+/** One Kuronime API session (CSRF cookies + ECDH keypair) reused for the stream request and mirrors. */
+async function knNewSession(): Promise<KnPost> {
+  const t = await fetch(`${KNB}/api/v1/csrf-token`, {
+    headers: { Accept: "application/json", "User-Agent": UA },
+    signal: AbortSignal.timeout(15000),
+    cache: "no-store",
+  });
+  const cookies = ((t.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() || [])
+    .map((c) => c.split(";")[0])
+    .filter(Boolean);
+  const xsrfRaw = cookies.find((c) => c.startsWith("__Host-kucinghitam-xsrf="))?.split("=").slice(1).join("=") || "";
+  let xsrf = xsrfRaw;
+  try { xsrf = decodeURIComponent(xsrfRaw); } catch { /* already decoded */ }
+  const cookie = cookies.join("; ");
+
+  const ecdh = crypto.createECDH("prime256v1");
+  ecdh.generateKeys();
+  const pubRaw = ecdh.getPublicKey();
+  const priv = ecdh.getPrivateKey();
+
+  return async (endpoint: string, slug: string, extra: Record<string, unknown> = {}): Promise<unknown> => {
+    if (Date.now() < knBlockedUntil) throw new Error("kuronime rate limited");
+    const r = await fetch(`${KNB}/api/v1/episodes/${encodeURIComponent(slug)}/${endpoint}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        "X-XSRF-TOKEN": xsrf,
+        Cookie: cookie,
+        Referer: `${KNB}/${slug}`,
+        Origin: KNB,
+        "User-Agent": UA,
+      },
+      body: JSON.stringify({ ...extra, k: knB64(pubRaw) }),
+      signal: AbortSignal.timeout(15000),
+      cache: "no-store",
+    });
+    if (r.status === 429) {
+      // the hourly quota is gone; remember it so the rest of the page gives up at once
+      const wait = Number(r.headers.get("retry-after") || 0);
+      knBlockedUntil = Date.now() + (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 3600) : 300) * 1000;
+      throw new Error("kuronime rate limited");
+    }
+    const text = await r.text();
+    let json: unknown;
+    try { json = JSON.parse(text); } catch { return null; }
+    const env = json as Partial<KnEnvelope> | null;
+    if (env && env.v === 1 && typeof env.k === "string" && typeof env.n === "string" && typeof env.c === "string") {
+      try { return knDecrypt(env as KnEnvelope, priv, pubRaw, endpoint); } catch { return null; }
+    }
+    return json;
+  };
+}
+
+/** Reuse the CSRF cookie + keypair for a few minutes instead of opening a session per request. */
+function knSession(): Promise<KnPost> {
+  if (knCachedSession && Date.now() - knCachedSession.at < 5 * 60_000) return Promise.resolve(knCachedSession.post);
+  return knNewSession().then((post) => {
+    knCachedSession = { at: Date.now(), post };
+    return post;
+  });
+}
+
+type KnStream = {
+  url?: string | null;
+  mirrors?: { host?: string; name?: string; sources?: { label?: string }[] }[];
+  downloads?: { label?: string; links?: { host?: string; name?: string }[] }[];
+};
+
+const knPixeldrain = (u: string) => u.match(/pixeldrain\.(?:com|net)\/u\/([A-Za-z0-9]+)/i)?.[1];
+
+/** Turn a resolved mirror URL into something the player can show (Pixeldrain → direct MP4). */
+function knPlayable(url: string): { url: string; kind: "iframe" | "mp4" } {
+  const pd = knPixeldrain(url);
+  if (pd) return { url: `https://pixeldrain.com/api/file/${pd}`, kind: "mp4" };
+  if (/nova\.storage\/d\//i.test(url)) return { url: url.replace("/d/", "/e/"), kind: "iframe" };
+  return { url, kind: "iframe" };
+}
+
+/** The download page of the file behind a resolved player URL (same host, same id). */
+function knDownloadUrl(url: string): string {
+  const pd = knPixeldrain(url);
+  if (pd) return `https://pixeldrain.com/u/${pd}`;
+  const mp4 = url.match(/mp4upload\.com\/embed-([A-Za-z0-9]+)\.html/i);
+  if (mp4) return `https://www.mp4upload.com/${mp4[1]}`;
+  return url;
+}
+
+const knSleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Run tasks with a small concurrency cap (Kuronime answers 429 to big bursts). */
+async function knPool<T>(tasks: (() => Promise<T>)[], limit = 4): Promise<T[]> {
+  const out: T[] = new Array(tasks.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const i = next++;
+      out[i] = await tasks[i]();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+  return out;
+}
+
+/** Resolve a mirror URL, retrying once when the answer is empty (gives up while rate limited). */
+async function knMirrorUrl(
+  post: KnPost,
+  slug: string,
+  extra: Record<string, unknown>,
+): Promise<string> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await post("mirror", slug, extra).catch(() => null);
+    const url = typeof (res as { url?: unknown })?.url === "string" ? (res as { url: string }).url : "";
+    if (/^https?:\/\//i.test(url)) return url;
+    if (Date.now() < knBlockedUntil) return "";
+    if (attempt === 0) await knSleep(200);
+  }
+  return "";
+}
+
+/** Only these qualities are scraped: each one costs one API call per host. */
+const KN_QUALITIES = /^(1080|720)p$/i;
+
+const knEpisode = (slug: string) =>
+  unstable_cache(
+    async (): Promise<EpisodeDetail | null> => {
+      // a network/Cloudflare failure throws (nothing gets cached), a 404 means "not here"
+      const html = await knHtml(`/${encodeURIComponent(cleanSlug(slug))}?ref=single_page`, 1800);
+      const props = html ? knPageProps(html) : null;
+      const ep = props?.episode as KnEpisode | undefined;
+      const anime = props?.anime as KnAnime | undefined;
+      if (!ep) return null;
+      const post = await knSession();
+
+      // `/stream` is the only call that may abort the whole lookup: when it is rate limited we
+      // throw so nothing is cached and the page can fall back to another source.
+      const data = (await post("stream", slug)) as KnStream | null;
+      const mirrors = (Array.isArray(data?.mirrors) ? data.mirrors : []).map((m) => ({
+        host: clean(m.host),
+        name: clean(m.name),
+        sources: (Array.isArray(m.sources) ? m.sources : []).map((s) => clean(s.label)).filter(Boolean),
+      })).filter((m) => !!m.host);
+
+      // one server per (host, quality) so the player can fall back across hosts per resolution;
+      // 720p comes first because the player opens on the first server's resolution
+      const wanted = (labels: string[]) => {
+        const hd = labels.filter((l) => KN_QUALITIES.test(l));
+        return hd.length ? ["720p", "1080p"].flatMap((q) => hd.filter((l) => l.toLowerCase() === q)) : labels;
+      };
+      const serverTasks: (() => Promise<EpisodeDetail["servers"][number] | null>)[] = [];
+      const resolved = new Map<string, string>();
+      for (const m of mirrors) {
+        for (const quality of wanted(m.sources)) {
+          serverTasks.push(async () => {
+            const url = await knMirrorUrl(post, slug, { kind: "embed", host: m.host, label: quality });
+            if (!url) return null;
+            resolved.set(`${m.host}|${quality}`, url);
+            const playable = knPlayable(url);
+            return { name: `${m.name || m.host} ${quality}`, url: playable.url, resolution: quality, kind: playable.kind };
+          });
+        }
+      }
+      const servers = (await knPool(serverTasks)).filter((s): s is EpisodeDetail["servers"][number] => !!s);
+      if (!servers.length) throw new Error("kuronime: no playable mirror");
+
+      // the download list of an episode points at the same hosts/qualities: reuse the URLs we
+      // already resolved instead of spending one more API call per link
+      const hostName = new Map(mirrors.map((m) => [m.host, m.name || m.host]));
+      const byQuality = new Map<string, { host: string; url: string }[]>();
+      for (const [key, url] of resolved) {
+        const [host, quality] = key.split("|");
+        const list = byQuality.get(quality) || [];
+        list.push({ host: hostName.get(host) || host, url: knDownloadUrl(url) });
+        byQuality.set(quality, list);
+      }
+      const downloads: DownloadGroup[] = byQuality.size
+        ? [{
+            format: "MP4",
+            qualities: [...byQuality.entries()]
+              .sort(([a], [b]) => parseInt(b) - parseInt(a))
+              .map(([quality, links]) => ({ quality, links })),
+          }]
+        : [];
+
+      const nav = (href?: string | null) => {
+        const s = href ? slugOf(href) : "";
+        return s ? KN + s : undefined;
+      };
+      return {
+        slug: KN + slug,
+        title: knClean(ep.title) || knClean(String(props?.heading || "")) || slug,
+        animeSlug: anime?.slug ? KN + anime.slug : undefined,
+        prev: nav(props?.prevHref as string | undefined),
+        next: nav(props?.nextHref as string | undefined),
+        servers,
+        downloads,
+      };
+    },
+    ["kn-episode", slug],
+    { revalidate: 86400 },
+  )();
+
+/* =====================================================================================
  * Fallback source: OtakuDesu (Indonesian subs). Used when Samehadaku doesn't have a title,
  * an episode is missing, or its players fail. Only public pages are read (GET).
  * Slugs from this source are namespaced with "od--" so routes, likes, history etc. work
  * unchanged: /anime/od--1piece-sub-indo, /watch/od--wpoiec-episode-1180-sub-indo.
  * ===================================================================================== */
 export const ALT = "od--";
-/** Any fallback-source slug (OtakuDesu "od--" or Oploverz "op--"). */
-export const isAlt = (slug: string) => /^(od|op|yl)--/.test(slug);
+/** Any non-Samehadaku slug (Kuronime "kn--", OtakuDesu "od--", Oploverz "op--", YLnime "yl--"). */
+export const isAlt = (slug: string) => /^(kn|od|op|yl)--/.test(slug);
 const OD = (process.env.OTAKUDESU_BASE || "https://otakudesu.blog").replace(/\/$/, "");
 const odSlug = (href = "") => slugOf(href);
 const odTitle = (s: string) => clean(s).replace(/\s*\(Episode[^)]*\)/i, "").replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
@@ -792,19 +1180,51 @@ function similarity(a: string, b: string) {
   return hit / Math.max(A.size, B.size);
 }
 
-/* ---------- source chain: Samehadaku → YLnime → OtakuDesu → Oploverz ---------- */
-export type SourceId = "sh" | "yl" | "od" | "op";
-const CHAIN: SourceId[] = ["sh", "yl", "od", "op"];
-export const sourceOf = (slug: string): SourceId => (slug.startsWith(YLP) ? "yl" : slug.startsWith(ALT) ? "od" : slug.startsWith(OPP) ? "op" : "sh");
-const altSearchFn: Record<Exclude<SourceId, "sh">, (q: string) => Promise<Card[]>> = { yl: ylSearch, od: odSearch, op: opSearch };
-const altAnimeFn: Record<Exclude<SourceId, "sh">, (slug: string) => Promise<AnimeDetail | null>> = {
+/* ---------- source chain: Kuronime → Samehadaku → YLnime → OtakuDesu → Oploverz ---------- */
+export type SourceId = "kn" | "sh" | "yl" | "od" | "op";
+const CHAIN: SourceId[] = ["kn", "sh", "yl", "od", "op"];
+export const sourceOf = (slug: string): SourceId =>
+  slug.startsWith(KN) ? "kn"
+    : slug.startsWith(YLP) ? "yl"
+      : slug.startsWith(ALT) ? "od"
+        : slug.startsWith(OPP) ? "op"
+          : "sh";
+const altSearchFn: Record<SourceId, (q: string) => Promise<Card[]>> = {
+  kn: knSearch,
+  sh: (q) => search(q).then((r) => r.items),
+  yl: ylSearch,
+  od: odSearch,
+  op: opSearch,
+};
+const altAnimeFn: Record<SourceId, (slug: string) => Promise<AnimeDetail | null>> = {
+  kn: (s) => knAnime(s.slice(KN.length)),
+  sh: (s) => shAnime(s),
   yl: (s) => ylAnime(s.slice(YLP.length)),
   od: (s) => odAnime(s.slice(ALT.length)),
   op: (s) => opAnime(s.slice(OPP.length)),
 };
 
-/** Best series for a title on one fallback source (≥ 60% word overlap), or null. */
-async function findOn(src: Exclude<SourceId, "sh">, title: string): Promise<Card | null> {
+/**
+ * Sources to try after `after` failed. Kuronime is always preferred first unless it was
+ * the source that just failed, so a Samehadaku miss still checks Kuronime before the rest.
+ * Sources in `tried` (already visited during this redirect chain) are never retried, which
+ * keeps a Kuronime ↔ Samehadaku failure from bouncing back and forth forever.
+ */
+function afterChain(after: SourceId, tried: SourceId[] = []): SourceId[] {
+  const rest = CHAIN.slice(CHAIN.indexOf(after) + 1);
+  const ordered: SourceId[] = after === "kn" ? rest : ["kn", ...rest.filter((s) => s !== "kn")];
+  return ordered.filter((s) => s !== after && !tried.includes(s));
+}
+
+/** Parse the `?tried=kn,sh` redirect-chain marker (unknown values are dropped). */
+export function parseTriedParam(raw?: string): SourceId[] {
+  if (!raw) return [];
+  const valid = new Set<string>(CHAIN);
+  return [...new Set(raw.split(",").map((s) => s.trim()).filter((s) => valid.has(s)))] as SourceId[];
+}
+
+/** Best series for a title on one source (≥ 60% word overlap), or null. */
+async function findOn(src: SourceId, title: string): Promise<Card | null> {
   const words = norm(title).split(" ").filter((w) => !/^\d+$/.test(w)).slice(0, 5);
   if (!words.length) return null;
   // try the spaced and the joined form ("ao ashi" / "aoashi"), keep unique results
@@ -820,16 +1240,16 @@ async function findOn(src: Exclude<SourceId, "sh">, title: string): Promise<Card
   return score >= 0.6 ? best : null;
 }
 
-/** Best series on the fallback sources after `after` in the chain (OtakuDesu, then Oploverz). */
-export async function findAltAnime(title: string, after: SourceId = "sh"): Promise<Card | null> {
-  for (const src of CHAIN.slice(CHAIN.indexOf(after) + 1) as Exclude<SourceId, "sh">[]) {
+/** Best series on the sources after `after` in the chain (Kuronime first, then Samehadaku…). */
+export async function findAltAnime(title: string, after: SourceId = "sh", tried: SourceId[] = []): Promise<Card | null> {
+  for (const src of afterChain(after, tried)) {
     const hit = await findOn(src, title).catch(() => null);
     if (hit) return hit;
   }
   return null;
 }
 
-/** Search every fallback source and merge (deduplicated by title). */
+/** Search every fallback source and merge (deduplicated by title). Samehadaku is separate. */
 export async function altSearch(q: string): Promise<Card[]> {
   const [yl, od, op] = await Promise.all([ylSearch(q).catch(() => []), odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
   const seen = new Set<string>();
@@ -845,34 +1265,26 @@ export async function altSearch(q: string): Promise<Card[]> {
 }
 
 /**
- * Best series on the site for a free-text title (e.g. from the airing schedule): Samehadaku
- * first, then the fallback source. Returns an anime slug or null.
+ * Best series on the site for a free-text title (e.g. from the airing schedule):
+ * Kuronime first, then Samehadaku, then the remaining fallbacks. Returns a slug or null.
  */
 export async function findOnSite(titles: string[]): Promise<string | null> {
   for (const title of titles.filter(Boolean)) {
-    const words = norm(title).split(" ").filter((w) => !/^\d+$/.test(w)).slice(0, 4).join(" ");
-    if (!words) continue;
-    const r = await search(words).catch(() => null);
-    let best: Card | null = null;
-    let score = 0;
-    for (const c of r?.items || []) {
-      const s = similarity(title, c.title);
-      if (s > score) { score = s; best = c; }
+    for (const src of CHAIN) {
+      const hit = await findOn(src, title).catch(() => null);
+      if (hit) return hit.slug;
     }
-    if (best && score >= 0.6) return best.slug;
-    const alt = await findAltAnime(title).catch(() => null);
-    if (alt) return alt.slug;
   }
   return null;
 }
 
 /**
  * The same episode on the next source(s) in the chain after `after`, or null.
- * e.g. Samehadaku episode → OtakuDesu → Oploverz.
+ * e.g. Samehadaku episode → Kuronime → YLnime → OtakuDesu → Oploverz.
  */
-export async function findAltEpisode(animeTitle: string, epNumber: string, after: SourceId = "sh"): Promise<string | null> {
+export async function findAltEpisode(animeTitle: string, epNumber: string, after: SourceId = "sh", tried: SourceId[] = []): Promise<string | null> {
   const n = Number(epNumber);
-  for (const src of CHAIN.slice(CHAIN.indexOf(after) + 1) as Exclude<SourceId, "sh">[]) {
+  for (const src of afterChain(after, tried)) {
     const series = await findOn(src, animeTitle).catch(() => null);
     if (!series) continue;
     const a = await altAnimeFn[src](series.slug).catch(() => null);
@@ -1124,9 +1536,9 @@ async function ylEpisode(id: string): Promise<EpisodeDetail | null> {
   };
 }
 
-/** "ao-ashi-s2-episode-7" → { title: "ao ashi s2", number: "7" } (Samehadaku episode slugs). */
+/** "ao-ashi-s2-episode-7" → { title: "ao ashi s2", number: "7" } (episode slugs from any source). */
 export function parseEpisodeSlug(slug: string) {
-  const m = slug.match(/^(.*?)-episode-([\d.]+)/i);
+  const m = slug.replace(/^(kn|od|op|yl)--/, "").match(/^(.*?)-episode-([\d.]+)/i);
   return m ? { title: m[1].replace(/-/g, " "), number: m[2] } : null;
 }
 

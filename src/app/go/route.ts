@@ -3,7 +3,7 @@ import { findOnSite, isAlt } from "@/lib/scraper";
 
 /**
  * /go?q=<title>&alt=<od--slug> — open the series on ReinNime (used by the schedule):
- * the Samehadaku page when it has the title, otherwise the fallback-source page.
+ * the Kuronime page when it has the title, otherwise Samehadaku, then the other sources.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Star, Package, Play } from "lucide-react";
 import { after } from "next/server";
-import { cleanSlug, episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, sourceOf, type Episode } from "@/lib/scraper";
+import { cleanSlug, episodeThumbs, findAltAnime, getAnime, getEpisode, isAlt, parseTriedParam, sourceOf, type Episode } from "@/lib/scraper";
 import { getMe, publicMe } from "@/lib/me";
 import {
   DONE_RATIO, EP_SECONDS, getAnimeProgress, getCatalog, getComments, getHistoryEntry, getLikes, inWatchlist, isFavorite,
@@ -13,7 +13,7 @@ import Synopsis from "@/components/Synopsis";
 import RangeTabs from "@/components/RangeTabs";
 import { SITE_URL } from "@/lib/site";
 
-type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ eps?: string }> };
+type P = { params: Promise<{ slug: string }>; searchParams: Promise<{ eps?: string; tried?: string }> };
 
 const RANGE = 100;
 
@@ -54,19 +54,22 @@ export async function generateMetadata({ params }: P) {
 
 export default async function AnimePage({ params, searchParams }: P) {
   const slug = cleanSlug((await params).slug);
-  const { eps } = await searchParams;
+  const { eps, tried: triedRaw } = await searchParams;
+  const tried = parseTriedParam(triedRaw);
   const [a, me] = await Promise.all([getAnime(slug).catch(() => null), getMe()]);
+  const src = sourceOf(slug);
   if (!a) {
-    // not on Samehadaku (or it's down) → try the fallback source by title
-    const src = sourceOf(slug);
-    const title = slug.replace(/^(od|op|yl)--/, "").replace(/~e~.*$/, "").replace(/~/g, "").replace(/-(sub|subtitle)-indo(nesia)?$/i, "").replace(/-/g, " ");
-    const alt = src === "op" ? null : await findAltAnime(title, src).catch(() => null);
-    if (alt) redirect(`/anime/${alt.slug}`);
+    // not on the primary source (or it's down) → try the next source in the chain by title.
+    // `tried` (sources already visited in this redirect chain) prevents a redirect loop.
+    const title = slug.replace(/^(kn|od|op|yl)--/, "").replace(/~e~.*$/, "").replace(/~/g, "").replace(/-(sub|subtitle)-indo(nesia)?$/i, "").replace(/-/g, " ");
+    const alt = src === "op" ? null : await findAltAnime(title, src, tried).catch(() => null);
+    if (alt) redirect(`/anime/${alt.slug}?tried=${[...tried, src].join(",")}`);
     notFound();
   }
-  // warm the cache for the episodes people usually click next (newest two + the first one)
+  // warm the cache for the episodes people usually click next (Kuronime costs API quota, so
+  // only its newest episode is warmed; the other sources are cheap)
   after(async () => {
-    const picks = [...a.episodes.slice(0, 2), a.episodes[a.episodes.length - 1]].filter(Boolean);
+    const picks = (src === "kn" ? a.episodes.slice(0, 1) : [...a.episodes.slice(0, 2), a.episodes[a.episodes.length - 1]]).filter(Boolean);
     await Promise.allSettled(picks.map((e) => getEpisode(e.slug)));
   });
   const email = me?.email;
@@ -164,7 +167,7 @@ export default async function AnimePage({ params, searchParams }: P) {
               <Link key={e.slug} href={`/watch/${e.slug}`} className="surface-2 group flex items-center gap-3 rounded-xl p-2 hover:ring-1 hover:ring-brand-500">
                 <div className="relative aspect-video w-[42%] max-w-28 shrink-0 overflow-hidden rounded-lg bg-black/20 sm:w-32 sm:max-w-32">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={thumbs[e.slug] || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${thumbs[e.slug] ? "" : "opacity-60 blur-[1px]"}`} />
+                  <img src={thumbs[e.slug] || e.image || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${thumbs[e.slug] || e.image ? "" : "opacity-60 blur-[1px]"}`} />
                   <span className="absolute bottom-1 left-1 rounded bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">EP {e.number || "?"}</span>
                   {progress[e.slug] !== undefined && (
                     <>

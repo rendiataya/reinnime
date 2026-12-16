@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { altSearch, search, titleKey, GENRES } from "@/lib/scraper";
+import { altSearch, knSearch, search, titleKey, GENRES } from "@/lib/scraper";
 import { CardGrid } from "@/components/AnimeCard";
 import { withLikes } from "@/lib/withLikes";
 import Pager from "@/components/Pager";
@@ -46,14 +46,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 }
 
 async function Results({ q, page }: { q: string; page: number }) {
-  // ask every source at the same time (fallbacks are only used when Samehadaku has little)
+  // Kuronime first, then Samehadaku, then the remaining fallbacks when results are thin
+  const knP = page === 1 ? knSearch(q).catch(() => []) : Promise.resolve([]);
   const altP = page === 1 ? altSearch(q).catch(() => []) : Promise.resolve([]);
   const data = await search(q, page).catch(() => ({ items: [], page, hasNext: false }));
-  const alt = data.items.length < 6 ? await altP : [];
+  const kn = await knP;
+  const alt = data.items.length + kn.length < 6 ? await altP : [];
   // one card per series: the same anime from another site (e.g. "ReLife" / "ReLife BD",
   // "Yuru Camp△ Season 3" / "Yuru Camp Season 3") is merged into the first source's card
   const seen = new Set<string>();
-  const merged = [...data.items, ...alt].filter((c) => {
+  const merged = [...kn, ...data.items, ...alt].filter((c) => {
     const k = titleKey(c.title);
     if (!k || seen.has(k)) return false;
     seen.add(k);
