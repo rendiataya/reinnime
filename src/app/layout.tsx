@@ -11,6 +11,7 @@ import { DialogProvider } from "@/components/Dialog";
 import { DevTagProvider } from "@/components/DevTag";
 import AutoRefresh from "@/components/AutoRefresh";
 import NavProgress from "@/components/NavProgress";
+import ChangelogModal from "@/components/Changelog";
 import { getCatalog } from "@/lib/db";
 import { DEFAULT_DEV_TAG, DEV_TAG_ID } from "@/lib/devtag";
 import { can } from "@/lib/perms";
@@ -65,6 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <BottomNav />
           <AutoRefresh />
           <NavProgress />
+          <ChangelogModal />
          </DevTagProvider>
          </DialogProvider>
         </ThemeProvider>

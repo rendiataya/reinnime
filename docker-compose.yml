@@ -1,0 +1,9 @@
+services:
+  reinnime:
+    build: .
+    container_name: reinnime
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "3000:3000"

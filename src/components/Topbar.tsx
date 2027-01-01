@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { LayoutDashboard } from "lucide-react";
 import { getMe } from "@/lib/me";
+import { can } from "@/lib/perms";
 import SearchBox from "./SearchBox";
 import ThemeToggle from "./ThemeToggle";
 import { Avatar, DevTag } from "./UserBadge";
+import { ChangelogTrigger } from "./Changelog";
 
 const QUICK_FILTERS = [
   { href: "/anime?order=update", label: "Semua" },
@@ -13,6 +16,7 @@ const QUICK_FILTERS = [
 
 export default async function Topbar() {
   const me = await getMe();
+  const showDash = !!me && !me.blocked && can(me.role, "dashboard");
   return (
     <header className="sticky top-0 z-30 bg-[var(--bg)]/90 backdrop-blur-md">
       <div className="mx-auto max-w-[1400px] px-4 py-3 md:px-7 md:py-3.5">
@@ -43,11 +47,22 @@ export default async function Topbar() {
             </nav>
           </div>
 
-          <div className="ml-auto flex items-center gap-2.5">
+          <div className="ml-auto flex items-center gap-2">
             <span className="muted hidden text-[11px] font-bold tracking-[0.14em] xl:inline">
               REINNIME / SUB INDO
             </span>
-            <div className="md:hidden">
+            <div className="flex items-center gap-1.5 md:hidden">
+              {showDash && (
+                <Link
+                  href="/dashboard"
+                  aria-label="Dashboard Admin"
+                  title="Dashboard Admin"
+                  className="surface-2 grid h-8 w-8 place-items-center rounded-lg text-brand-500 transition hover:bg-brand-500 hover:text-white"
+                >
+                  <LayoutDashboard size={15} />
+                </Link>
+              )}
+              <ChangelogTrigger compact />
               <ThemeToggle />
             </div>
             {me ? (

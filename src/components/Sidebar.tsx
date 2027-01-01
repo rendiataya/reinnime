@@ -17,6 +17,7 @@ import {
 import { LogoMark } from "./Logo";
 import { isActive } from "./nav";
 import ThemeToggle from "./ThemeToggle";
+import { ChangelogTrigger } from "./Changelog";
 
 const PRIMARY_SPINE = [
   { href: "/", label: "Home", icon: Home },
@@ -102,6 +103,7 @@ export default function Sidebar({ showDashboard }: { showDashboard?: boolean }) 
             </Link>
           );
         })}
+        <ChangelogTrigger />
         <div className="mt-1">
           <ThemeToggle />
         </div>
