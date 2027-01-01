@@ -41,8 +41,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f6f7fb" },
-    { media: "(prefers-color-scheme: dark)", color: "#0d0e12" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f6f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0a0a0b" },
   ],
 };
 
@@ -54,13 +54,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <script dangerouslySetInnerHTML={{ __html: accentBootScript }} />
       </head>
       <body className="font-sans antialiased">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+        <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
          <DialogProvider>
          <DevTagProvider tag={catalog?.tags[DEV_TAG_ID] || DEFAULT_DEV_TAG}>
           <Sidebar showDashboard={!!me && !me.blocked && can(me.role, "dashboard")} />
-          <div className="md:pl-60">
+          <div className="md:pl-16">
             <Topbar />
-            <main className="mx-auto max-w-7xl px-4 pb-24 pt-4 md:px-6 md:pb-10">{children}</main>
+            <main className="mx-auto max-w-[1400px] px-4 pb-24 pt-4 md:px-7 md:pb-12">{children}</main>
           </div>
           <BottomNav />
           <AutoRefresh />

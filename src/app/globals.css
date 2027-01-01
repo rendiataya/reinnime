@@ -3,8 +3,8 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --color-brand-400: #fb7185;
-  --color-brand-500: #f43f5e;
+  --color-brand-400: #ff5c77;
+  --color-brand-500: #ff3b5c;
   --color-brand-600: #e11d48;
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
@@ -18,20 +18,22 @@ html[data-accent="pink"]   { --color-brand-400: #f472b6; --color-brand-500: #ec4
 html[data-accent="teal"]   { --color-brand-400: #2dd4bf; --color-brand-500: #14b8a6; --color-brand-600: #0d9488; }
 
 :root {
-  --bg: #f6f7fb;
+  --bg: #f6f6f7;
   --surface: #ffffff;
-  --surface-2: #eef0f5;
-  --text: #14161c;
-  --muted: #646b7a;
-  --border: #e3e6ee;
+  --surface-2: #ececef;
+  --surface-3: #e0e0e5;
+  --text: #111113;
+  --muted: #6b6b73;
+  --border: #e4e4e9;
 }
 .dark {
-  --bg: #0d0e12;
-  --surface: #16181e;
-  --surface-2: #1f222a;
-  --text: #eceef3;
-  --muted: #9097a6;
-  --border: #272a33;
+  --bg: #0a0a0b;
+  --surface: #121214;
+  --surface-2: #1b1b1f;
+  --surface-3: #26262b;
+  --text: #f5f4f0;
+  --muted: #9a9aa2;
+  --border: #1f1f24;
 }
 
 html { color-scheme: light; }
@@ -48,6 +50,7 @@ body {
 @layer components {
   .surface { background: var(--surface); }
   .surface-2 { background: var(--surface-2); }
+  .surface-3 { background: var(--surface-3); }
   .muted { color: var(--muted); }
   .bordered { border-color: var(--border); }
 }

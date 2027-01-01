@@ -1,40 +1,81 @@
 import Link from "next/link";
-import { LogoMark } from "./Logo";
 import { getMe } from "@/lib/me";
 import SearchBox from "./SearchBox";
 import ThemeToggle from "./ThemeToggle";
 import { Avatar, DevTag } from "./UserBadge";
 
+const QUICK_FILTERS = [
+  { href: "/anime?order=update", label: "Semua" },
+  { href: "/anime?status=Currently+Airing", label: "Ongoing" },
+  { href: "/anime?status=Finished+Airing", label: "Tamat" },
+  { href: "/anime?type=Movie", label: "Movie" },
+];
+
 export default async function Topbar() {
   const me = await getMe();
   return (
-    <header className="bordered sticky top-0 z-30 border-b bg-[var(--bg)]/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 md:px-6">
-        <Link href="/" className="md:hidden" aria-label="ReinNime — Home">
-          <LogoMark size={32} />
-        </Link>
-        <div className="flex-1">
-          <SearchBox />
-        </div>
-        <div className="md:hidden">
-          <ThemeToggle />
-        </div>
-        {me ? (
-          <Link href="/profile" className="flex shrink-0 items-center gap-2" aria-label="Profil">
-            <span className="hidden text-right text-xs leading-tight lg:block">
-              <span className="flex items-center justify-end gap-1.5 font-semibold">{me.dev && <DevTag />}{me.name}</span>
-              <span className="muted">Lv {me.level}</span>
+    <header className="sticky top-0 z-30 bg-[var(--bg)]/90 backdrop-blur-md">
+      <div className="mx-auto max-w-[1400px] px-4 py-3 md:px-7 md:py-3.5">
+        {/* Top Row: Brand on mobile + Search on desktop + Profile */}
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-2 md:hidden" aria-label="ReinNime — Home">
+            <span className="grid h-7 w-7 place-items-center rounded-md bg-brand-500 text-xs font-black text-white">
+              R
             </span>
-            <Avatar src={me.image} name={me.name} />
+            <span className="text-sm font-extrabold tracking-[0.12em]">REINNIME</span>
           </Link>
-        ) : (
-          <Link
-            href="/login"
-            className="shrink-0 rounded-full bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600"
-          >
-            Masuk
-          </Link>
-        )}
+
+          {/* Desktop Search + Quick Filters */}
+          <div className="hidden flex-1 items-center gap-4 md:flex">
+            <div className="w-full max-w-md">
+              <SearchBox />
+            </div>
+            <nav aria-label="Filter cepat" className="hidden items-center gap-1 lg:flex">
+              {QUICK_FILTERS.map((f) => (
+                <Link
+                  key={f.href}
+                  href={f.href}
+                  className="muted rounded-md px-3 py-1.5 text-xs font-semibold transition hover:surface-2 hover:text-[var(--text)]"
+                >
+                  {f.label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+
+          <div className="ml-auto flex items-center gap-2.5">
+            <span className="muted hidden text-[11px] font-bold tracking-[0.14em] xl:inline">
+              REINNIME / SUB INDO
+            </span>
+            <div className="md:hidden">
+              <ThemeToggle />
+            </div>
+            {me ? (
+              <Link href="/profile" className="flex shrink-0 items-center gap-2.5" aria-label="Profil">
+                <span className="hidden text-right text-xs leading-tight lg:block">
+                  <span className="flex items-center justify-end gap-1.5 font-semibold">
+                    {me.dev && <DevTag />}
+                    {me.name}
+                  </span>
+                  <span className="muted text-[11px]">Lv {me.level}</span>
+                </span>
+                <Avatar src={me.image} name={me.name} />
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                className="shrink-0 rounded-md bg-brand-500 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-brand-600"
+              >
+                Masuk
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Dedicated BIG Full-Width Search Bar on Mobile */}
+        <div className="mt-2.5 md:hidden">
+          <SearchBox large />
+        </div>
       </div>
     </header>
   );

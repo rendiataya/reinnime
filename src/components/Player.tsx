@@ -1,5 +1,5 @@
 "use client";
-import { AlertTriangle, ChevronDown, Maximize, Minimize, RotateCw } from "lucide-react";
+import { AlertTriangle, Maximize, Minimize, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { probeServersAction } from "@/lib/actions";
@@ -70,11 +70,13 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
     return m;
   }, [servers]);
 
-  // start on a direct file if there is one (720p is the sweet spot: sharp, and the big
-  // 1080p files are the first to hit free-host bandwidth limits), else the first server
+  // start on a direct MP4 (720p is the sweet spot: sharp, and big 1080p files are the first
+  // to hit free-host bandwidth limits), otherwise the best known HD resolution, else Auto
   const startRes = useMemo(() => {
+    const pref = ["720p", "1080p", "480p", "360p"];
     const mp4 = new Set(servers.filter((s) => s.kind === "mp4").map((s) => s.resolution));
-    return ["720p", "1080p", "480p", "360p"].find((r) => mp4.has(r)) || [...mp4][0] || servers[0]?.resolution;
+    const all = new Set(servers.map((s) => s.resolution));
+    return pref.find((r) => mp4.has(r)) || [...mp4][0] || pref.find((r) => all.has(r)) || servers[0]?.resolution;
   }, [servers]);
 
   // highest numeric first; "Auto" (unknown resolution) goes last as the final fallback
@@ -83,11 +85,10 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
     [byRes],
   );
 
-  const [res, setRes] = useState(servers[0]?.resolution ?? startRes);
+  const [res, setRes] = useState(startRes);
   const [idx, setIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const [notice, setNotice] = useState("");
-  const [open, setOpen] = useState(false);
   const [dead, setDead] = useState<Set<string>>(new Set());
   const [exhausted, setExhausted] = useState(false); // every server failed and there's nowhere else to go
   const failed = useRef(new Set<string>());
@@ -203,19 +204,20 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
     setRes(r);
     setIdx(Math.max(0, i));
     setLoaded(false);
-    setOpen(false);
   };
+
+  const liveResolutions = resolutions.filter((r) => live(r).length);
 
   return (
     <div>
-      <div ref={frameBox} className="group/frame relative aspect-video overflow-hidden rounded-2xl bg-black">
+      <div ref={frameBox} className="group/frame relative aspect-video overflow-hidden rounded-lg bg-black">
         {current.kind === "mp4" ? (
           // direct file → ReinNime's own player (custom controls, resume, skip intro…)
           <VideoPlayer
             key={current.url}
             src={current.url}
             resumeKey={typeof window === "undefined" ? "" : window.location.pathname}
-            quality={{ current: res!, options: resolutions.filter((r) => live(r).length), onPick: pick }}
+            quality={{ current: res!, options: liveResolutions, onPick: pick }}
             isFullscreen={isFs}
             onFullscreen={() => toggleFullscreen(frameBox.current)}
             onLoaded={() => setLoaded(true)}
@@ -239,7 +241,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
             onClick={() => toggleFullscreen(frameBox.current)}
             aria-label="Layar penuh"
             title="Layar penuh (F)"
-            className="absolute right-2 top-2 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur transition hover:bg-brand-500 group-hover/frame:opacity-100 max-md:opacity-100"
+            className="absolute right-2.5 top-2.5 z-10 grid h-9 w-9 place-items-center rounded-md bg-black/70 text-white opacity-0 backdrop-blur transition hover:bg-brand-500 group-hover/frame:opacity-100 max-md:opacity-100"
           >
             {isFs ? <Minimize size={17} /> : <Maximize size={17} />}
           </button>
@@ -250,48 +252,48 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
           </div>
         )}
         {notice && (
-          <div className="absolute inset-x-3 top-3 rounded-lg bg-black/75 px-3 py-2 text-xs text-white backdrop-blur">{notice}</div>
+          <div className="absolute inset-x-3 top-3 rounded-md bg-black/80 px-3 py-2 text-xs text-white backdrop-blur">{notice}</div>
         )}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <button
-            onClick={() => setOpen(!open)}
-            className="flex items-center gap-2 rounded-full bg-brand-500 px-4 py-2 text-sm font-bold text-white"
-          >
-            Kualitas: {res} <ChevronDown size={16} className={open ? "rotate-180 transition" : "transition"} />
-          </button>
-          {open && (
-            <div data-busy className="surface bordered absolute left-0 top-full z-20 mt-2 w-40 overflow-hidden rounded-xl border shadow-xl">
-              {resolutions.filter((r) => live(r).length).map((r) => (
-                <button
-                  key={r}
-                  onClick={() => pick(r)}
-                  className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-brand-500/10 ${r === res ? "font-bold text-brand-500" : ""}`}
-                >
-                  {r}
-                  <span className="muted text-xs">{live(r).length} server</span>
-                </button>
-              ))}
-            </div>
-          )}
+      {/* Inline flat quality & server bar */}
+      <div className="surface mt-3 flex flex-wrap items-center gap-2 rounded-lg p-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {liveResolutions.map((r) => (
+            <button
+              key={r}
+              type="button"
+              onClick={() => pick(r)}
+              className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                r === res ? "bg-brand-500 text-white" : "surface-2 muted hover:text-[var(--text)]"
+              }`}
+            >
+              {r}
+            </button>
+          ))}
         </div>
-        <button
-          onClick={() => toggleFullscreen(frameBox.current)}
-          className="surface-2 flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium hover:text-brand-500"
-        >
-          <Maximize size={15} /> Layar penuh
-        </button>
-        <button
-          onClick={() => fallback("Server dilaporkan error.")}
-          className="surface-2 flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-medium hover:text-brand-500"
-        >
-          <AlertTriangle size={15} /> Video error? Ganti server
-        </button>
-        <span className="muted ml-auto hidden items-center gap-1 text-xs sm:flex">
-          <RotateCw size={12} /> Server {idx + 1}/{byRes.get(res!)!.length}
+
+        <span className="muted hidden items-center gap-1.5 px-2 text-xs font-medium sm:inline-flex">
+          <RotateCw size={12} />
+          {current.name} · Server {idx + 1}/{byRes.get(res!)!.length}
         </span>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => toggleFullscreen(frameBox.current)}
+            className="surface-2 flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition hover:surface-3"
+          >
+            <Maximize size={14} /> <span className="hidden sm:inline">Layar penuh</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => fallback("Server dilaporkan error.")}
+            className="surface-2 flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition hover:text-brand-500"
+          >
+            <AlertTriangle size={14} /> Ganti server
+          </button>
+        </div>
       </div>
     </div>
   );

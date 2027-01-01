@@ -59,26 +59,23 @@ export default async function AnimePage({ params, searchParams }: P) {
   const [a, me] = await Promise.all([getAnime(slug).catch(() => null), getMe()]);
   const src = sourceOf(slug);
   if (!a) {
-    // not on the primary source (or it's down) → try the next source in the chain by title.
-    // `tried` (sources already visited in this redirect chain) prevents a redirect loop.
     const title = slug.replace(/^(kn|od|op|yl)--/, "").replace(/~e~.*$/, "").replace(/~/g, "").replace(/-(sub|subtitle)-indo(nesia)?$/i, "").replace(/-/g, " ");
     const alt = src === "op" ? null : await findAltAnime(title, src, tried).catch(() => null);
     if (alt) redirect(`/anime/${alt.slug}?tried=${[...tried, src].join(",")}`);
     notFound();
   }
-  // warm the cache for the episodes people usually click next (Kuronime costs API quota, so
-  // only its newest episode is warmed; the other sources are cheap)
   after(async () => {
     const picks = (src === "kn" ? a.episodes.slice(0, 1) : [...a.episodes.slice(0, 2), a.episodes[a.episodes.length - 1]]).filter(Boolean);
     await Promise.allSettled(picks.map((e) => getEpisode(e.slug)));
   });
+
   const email = me?.email;
   const target = `anime:${slug}`;
   const ranges = episodeRanges(a.episodes);
-  // default: the range holding the newest episode
   const newestKey = ranges.find((r) => r.eps.includes(a.episodes[0]))?.key;
   const active = ranges.find((r) => r.key === eps) || ranges.find((r) => r.key === newestKey) || { key: "", eps: [], label: "" };
   const shown = [...active.eps].sort((x, y) => (Number(y.number) || 0) - (Number(x.number) || 0));
+
   const [likes, comments, saved, thumbs, catalog, fav] = await Promise.all([
     getLikes(target, email),
     getComments(target, me?.uid),
@@ -88,7 +85,6 @@ export default async function AnimePage({ params, searchParams }: P) {
     me ? isFavorite(me.uid, slug) : false,
   ]);
   const first = a.episodes[a.episodes.length - 1];
-  // the viewer's own progress on this series (seconds watched per episode)
   const [progress, histEntry] = me
     ? await Promise.all([getAnimeProgress(me.uid, slug).catch(() => ({}) as Record<string, number>), getHistoryEntry(me.uid, slug).catch(() => null)])
     : [{} as Record<string, number>, null];
@@ -109,106 +105,170 @@ export default async function AnimePage({ params, searchParams }: P) {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <section className="relative overflow-hidden rounded-3xl">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={a.image} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
-        <div className="relative flex flex-col gap-5 sm:items-start bg-gradient-to-t from-[var(--bg)] via-[var(--bg)]/70 to-transparent p-5 sm:flex-row md:p-8">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a.image} alt={a.title} referrerPolicy="no-referrer" className="mx-auto aspect-[3/4] h-auto w-40 shrink-0 self-center rounded-2xl object-cover shadow-2xl sm:mx-0 sm:self-start md:w-52" />
-          <div className="min-w-0 flex-1">
-            <h1 className="text-2xl font-extrabold md:text-3xl">{a.title}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-              {a.score && (
-                <span className="flex items-center gap-1 font-semibold"><Star size={15} className="fill-yellow-400 text-yellow-400" />{a.score}</span>
-              )}
-              {a.genres.map((g) => (
-                <Link key={g.slug} href={`/genre/${g.slug}`} className="surface-2 rounded-full px-3 py-0.5 text-xs hover:text-brand-500">{g.name}</Link>
-              ))}
+
+      {/* Original Sticky Left Series Dossier + Right Editorial Episode Index */}
+      <div className="grid min-w-0 grid-cols-1 gap-7 lg:grid-cols-12 lg:items-start">
+        {/* Left Sticky Dossier */}
+        <aside className="surface rounded-xl p-4 lg:sticky lg:top-20 lg:col-span-4 xl:col-span-3">
+          <div className="flex flex-col gap-4 sm:flex-row lg:flex-col">
+            <div className="surface-2 mx-auto aspect-[3/4] w-44 shrink-0 overflow-hidden rounded-lg sm:mx-0 lg:w-full">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={a.image} alt={a.title} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
             </div>
-            <Synopsis text={a.synopsis} />
-            <div className="mt-4 flex flex-wrap gap-2">
+
+            <div className="flex flex-1 flex-col gap-2.5">
               {lastEp ? (
-                <Link href={`/watch/${lastEp.slug}`} className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600">
-                  <Play size={16} fill="currentColor" /> Lanjut Ep {lastEp.number || "?"}
+                <Link
+                  href={`/watch/${lastEp.slug}`}
+                  className="flex w-full items-center justify-center gap-2 rounded-md bg-brand-500 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-600"
+                >
+                  <Play size={15} fill="currentColor" /> Lanjut Ep {lastEp.number || "?"}
                 </Link>
-              ) : first && (
-                <Link href={`/watch/${first.slug}`} className="flex items-center gap-2 rounded-full bg-brand-500 px-5 py-2 text-sm font-bold text-white hover:bg-brand-600">
-                  <Play size={16} fill="currentColor" /> Tonton Ep {first.number || 1}
-                </Link>
+              ) : (
+                first && (
+                  <Link
+                    href={`/watch/${first.slug}`}
+                    className="flex w-full items-center justify-center gap-2 rounded-md bg-brand-500 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-brand-600"
+                  >
+                    <Play size={15} fill="currentColor" /> Tonton Ep {first.number || 1}
+                  </Link>
+                )
               )}
-              <FavoriteButton item={{ slug, title: a.title, image: a.image }} on={fav} authed={!!email} />
-              <WatchlistButton item={{ slug, title: a.title, image: a.image }} saved={saved} authed={!!email} />
-              <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!email} meta={{ title: a.title, image: a.image }} />
-              <ShareButton title={a.title} />
+
+              <div className="flex flex-wrap gap-2">
+                <WatchlistButton item={{ slug, title: a.title, image: a.image }} saved={saved} authed={!!email} />
+                <FavoriteButton item={{ slug, title: a.title, image: a.image }} on={fav} authed={!!email} />
+                <LikeButton target={target} count={likes.count} liked={likes.liked} authed={!!email} meta={{ title: a.title, image: a.image }} />
+                <ShareButton title={a.title} />
+              </div>
+
               {a.batch && (
-                <Link href={`/batch/${a.batch}`} className="surface bordered flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium hover:border-brand-500">
-                  <Package size={17} /> Download Batch
+                <Link
+                  href={`/batch/${a.batch}`}
+                  className="surface-2 flex w-full items-center justify-center gap-2 rounded-md px-4 py-2 text-xs font-semibold transition hover:surface-3"
+                >
+                  <Package size={15} /> Download Batch
                 </Link>
               )}
             </div>
           </div>
-        </div>
-      </section>
 
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
-        <section className="surface bordered min-w-0 rounded-2xl border p-3 sm:p-4 md:p-5 lg:col-span-2">
-          <h2 className="mb-3 text-lg font-bold">Daftar Episode ({a.episodes.length})</h2>
-          {ranges.length > 1 && (
-            <RangeTabs
-              ranges={ranges.map((r) => ({ key: r.key, label: r.label }))}
-              active={active.key}
-              hrefOf={`/anime/${slug}?eps=`}
-            />
+          {/* 2-Column Compact Specs */}
+          {(a.score || a.info.length > 0) && (
+            <div className="mt-5 pt-4">
+              <p className="muted mb-3 text-[10px] font-bold uppercase tracking-[0.14em]">Spesifikasi</p>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-3 text-xs">
+                {a.score && (
+                  <div>
+                    <dt className="muted text-[10px] font-medium">Skor</dt>
+                    <dd className="mt-0.5 flex items-center gap-1 font-bold text-amber-400">
+                      <Star size={12} className="fill-amber-400 text-amber-400" />
+                      {a.score}
+                    </dd>
+                  </div>
+                )}
+                {a.info.map((i) => (
+                  <div key={i.label} className="min-w-0">
+                    <dt className="muted text-[10px] font-medium">{i.label}</dt>
+                    <dd className="mt-0.5 break-words font-semibold">{i.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           )}
-          <div className="grid max-h-[560px] min-w-0 grid-cols-1 gap-2 overflow-y-auto overflow-x-hidden pr-1 sm:grid-cols-2">
-            {shown.map((e) => (
-              <Link key={e.slug} href={`/watch/${e.slug}`} className="surface-2 group flex items-center gap-3 rounded-xl p-2 hover:ring-1 hover:ring-brand-500">
-                <div className="relative aspect-video w-[42%] max-w-28 shrink-0 overflow-hidden rounded-lg bg-black/20 sm:w-32 sm:max-w-32">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={thumbs[e.slug] || e.image || a.image} alt="" loading="lazy" referrerPolicy="no-referrer" className={`h-full w-full object-cover transition group-hover:scale-105 ${thumbs[e.slug] || e.image ? "" : "opacity-60 blur-[1px]"}`} />
-                  <span className="absolute bottom-1 left-1 rounded bg-brand-500 px-1.5 py-0.5 text-[10px] font-bold text-white">EP {e.number || "?"}</span>
-                  {progress[e.slug] !== undefined && (
-                    <>
-                      {progress[e.slug] >= doneSec && (
-                        <span className="absolute right-1 top-1 rounded bg-emerald-500 px-1 py-0.5 text-[9px] font-bold text-white">✓ Ditonton</span>
-                      )}
-                      <span className="absolute inset-x-0 bottom-0 h-1 bg-black/50">
-                        <span
-                          className={`block h-full ${progress[e.slug] >= doneSec ? "bg-emerald-500" : "bg-brand-500"}`}
-                          style={{ width: `${pctOf(progress[e.slug])}%` }}
-                        />
-                      </span>
-                    </>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="line-clamp-2 text-[13px] font-medium sm:text-sm group-hover:text-brand-500">
-                    {e.title.replace(a.title, "").trim() || e.title}
-                  </p>
-                  <p className="muted mt-0.5 text-xs">{e.date}</p>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </section>
-        {a.info.length > 0 && (
-          <section className="surface bordered h-fit min-w-0 rounded-2xl border p-4 md:p-5">
-            <h2 className="mb-3 text-lg font-bold">Informasi</h2>
-            <dl className="space-y-2 text-sm">
-              {a.info.map((i) => (
-                <div key={i.label} className="flex gap-3">
-                  <dt className="muted w-28 shrink-0">{i.label}</dt>
-                  <dd className="min-w-0 break-words font-medium">{i.value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        )}
-      </div>
+        </aside>
 
-      <Comments target={target} initial={comments} me={publicMe(me)} catalog={catalog} />
+        {/* Right Fluid Editorial Column */}
+        <div className="min-w-0 space-y-6 lg:col-span-8 xl:col-span-9">
+          <header>
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand-500">
+              Katalog Anime · Sub Indo
+            </p>
+            <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight md:text-4xl">{a.title}</h1>
+            {a.genres.length > 0 && (
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                {a.genres.map((g) => (
+                  <Link
+                    key={g.slug}
+                    href={`/genre/${g.slug}`}
+                    className="surface rounded-md px-3 py-1 text-xs font-semibold transition hover:bg-brand-500 hover:text-white"
+                  >
+                    {g.name}
+                  </Link>
+                ))}
+              </div>
+            )}
+            <Synopsis text={a.synopsis} />
+          </header>
+
+          {/* Compact 2-Column Episode Index */}
+          <section className="min-w-0">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-extrabold tracking-tight">
+                Daftar Episode <span className="muted text-sm font-semibold">({a.episodes.length})</span>
+              </h2>
+            </div>
+
+            {ranges.length > 1 && (
+              <RangeTabs
+                ranges={ranges.map((r) => ({ key: r.key, label: r.label }))}
+                active={active.key}
+                hrefOf={`/anime/${slug}?eps=`}
+              />
+            )}
+
+            <div className="grid max-h-[640px] min-w-0 grid-cols-1 gap-2.5 overflow-y-auto overflow-x-hidden pr-1 sm:grid-cols-2">
+              {shown.map((e) => {
+                const sec = progress[e.slug];
+                const isDone = sec !== undefined && sec >= doneSec;
+                return (
+                  <Link
+                    key={e.slug}
+                    href={`/watch/${e.slug}`}
+                    className="surface group flex items-center gap-3 rounded-lg p-2 transition hover:surface-2"
+                  >
+                    <div className="surface-2 relative aspect-video w-[40%] max-w-28 shrink-0 overflow-hidden rounded-md sm:w-32 sm:max-w-32">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={thumbs[e.slug] || e.image || a.image}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className={`h-full w-full object-cover transition duration-300 group-hover:scale-105 ${
+                          thumbs[e.slug] || e.image ? "" : "opacity-60 blur-[1px]"
+                        }`}
+                      />
+                      <span className="absolute bottom-1.5 left-1.5 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        EP {e.number || "?"}
+                      </span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className={`line-clamp-1 text-[13px] font-semibold transition group-hover:text-brand-500 sm:text-sm ${isDone ? "muted" : ""}`}>
+                        {e.title.replace(a.title, "").trim() || e.title}
+                      </p>
+                      <p className={`mt-0.5 text-[11px] font-medium ${isDone ? "text-emerald-400" : "muted"}`}>
+                        {isDone ? "Sudah ditonton" : e.date || "Sub Indo"}
+                      </p>
+                      <div className="surface-3 mt-2 h-[3px] w-full overflow-hidden rounded-full">
+                        {sec !== undefined && (
+                          <div
+                            className={`h-full ${isDone ? "bg-emerald-400" : "bg-brand-500"}`}
+                            style={{ width: `${pctOf(sec)}%` }}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
+
+          <Comments target={target} initial={comments} me={publicMe(me)} catalog={catalog} />
+        </div>
+      </div>
     </div>
   );
 }

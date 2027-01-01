@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import https from "node:https";
 import { unstable_cache } from "next/cache";
 
-export const BASE = (process.env.SAMEHADAKU_BASE || "https://v2.samehadaku.how").replace(/\/$/, "");
+export const BASE = (process.env.SAMEHADAKU_BASE || "https://samehadaku.casa").replace(/\/$/, "");
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36";
 
@@ -124,6 +124,16 @@ const megaAlive = (id: string) =>
     { revalidate: 6 * 3600 },
   )();
 
+/** Normalize download quality labels ("720p", "MP4HD" -> "720p", "FULLHD" -> "1080p"). */
+function qualityRes(q: string): string | null {
+  const m = q.match(/(\d{3,4})p/i);
+  if (m) return `${m[1]}p`;
+  if (/\b(full\s*hd|fhd)\b/i.test(q)) return "1080p";
+  if (/\b(mp4\s*hd|hd)\b/i.test(q)) return "720p";
+  if (/\bsd\b/i.test(q)) return "480p";
+  return null;
+}
+
 /**
  * Player servers from Mega download links (one per resolution), via Mega's official embed.
  * Used for OtakuDesu episodes whose own player is missing or broken (mostly older series).
@@ -134,7 +144,7 @@ async function megaServers(groups: DownloadGroup[]): Promise<EpisodeDetail["serv
   await Promise.all(
     groups.flatMap((g) =>
       /mkv|x265/i.test(g.format) ? [] : g.qualities.map(async (q) => {
-        const res = q.quality.match(/(\d{3,4})p/i)?.[1];
+        const res = qualityRes(q.quality);
         const link = q.links.find((l) => /mega/i.test(l.host) || megaEmbed(l.url));
         if (!res || !link || seen.has(res)) return;
         seen.add(res);
@@ -142,7 +152,7 @@ async function megaServers(groups: DownloadGroup[]): Promise<EpisodeDetail["serv
         const embed = megaEmbed(target || "");
         const id = embed?.match(/embed\/([^#]+)/)?.[1];
         // skip files Mega has already removed ("File no longer accessible")
-        if (embed && id && (await megaAlive(id))) out.push({ name: `Mega ${res}p`, url: embed, resolution: `${res}p`, kind: "iframe" });
+        if (embed && id && (await megaAlive(id))) out.push({ name: `Mega ${res}`, url: embed, resolution: res, kind: "iframe" });
       }),
     ),
   );
@@ -158,18 +168,50 @@ const pixeldrainId = (u = "") => u.match(/pixeldrain\.(?:com|net)\/(?:u|api\/fil
  */
 async function pixeldrainServers(groups: DownloadGroup[]): Promise<EpisodeDetail["servers"]> {
   const out: EpisodeDetail["servers"] = [];
+  const seen = new Set<string>();
   const jobs: Promise<void>[] = [];
   for (const g of groups) {
     if (!/mp4/i.test(g.format)) continue; // browsers can't reliably play MKV/x265
     for (const q of g.qualities) {
-      const res = q.quality.match(/(\d{3,4})p/i)?.[1];
+      const res = qualityRes(q.quality);
       const link = q.links.find((l) => /pixel|pdrain/i.test(l.host) || pixeldrainId(l.url));
-      if (!res || !link) continue;
+      if (!res || !link || seen.has(res)) continue;
+      seen.add(res);
       jobs.push(
         (async () => {
           const target = pixeldrainId(link.url) ? link.url : await resolveRedirect(link.url).catch(() => null);
           const id = pixeldrainId(target || "");
-          if (id) out.push({ name: `Pixeldrain ${res}p`, url: `https://pixeldrain.com/api/file/${id}`, resolution: `${res}p`, kind: "mp4" });
+          if (id) out.push({ name: `Pixeldrain ${res}`, url: `https://pixeldrain.com/api/file/${id}`, resolution: res, kind: "mp4" });
+        })(),
+      );
+    }
+  }
+  await Promise.all(jobs);
+  return out;
+}
+
+const filedonId = (u = "") => u.match(/filedon\.co\/(?:view|embed)\/([A-Za-z0-9_-]{6,})/i)?.[1];
+
+/**
+ * Embed servers built from Filedon MP4 download links (filedon.co/view/<id> -> /embed/<id>).
+ * Serves as a reliable HD fallback per resolution when Pixeldrain hits bandwidth limits.
+ */
+async function filedonServers(groups: DownloadGroup[]): Promise<EpisodeDetail["servers"]> {
+  const out: EpisodeDetail["servers"] = [];
+  const seen = new Set<string>();
+  const jobs: Promise<void>[] = [];
+  for (const g of groups) {
+    if (!/mp4/i.test(g.format)) continue;
+    for (const q of g.qualities) {
+      const res = qualityRes(q.quality);
+      const link = q.links.find((l) => /filedon/i.test(l.host) || filedonId(l.url));
+      if (!res || !link || seen.has(res)) continue;
+      seen.add(res);
+      jobs.push(
+        (async () => {
+          const target = filedonId(link.url) ? link.url : await resolveRedirect(link.url).catch(() => null);
+          const id = filedonId(target || "");
+          if (id) out.push({ name: `Filedon ${res}`, url: `https://filedon.co/embed/${id}`, resolution: res, kind: "iframe" });
         })(),
       );
     }
@@ -268,7 +310,7 @@ export const isEmbedAlive = (url: string) =>
     async () => {
       try {
         const r = await httpGet(url, 3, 5000);
-        if (r.status === 404 || r.status === 410) return false;
+        if (r.status === 401 || r.status === 403 || r.status === 404 || r.status === 410) return false;
         if (r.status >= 500) return false;
         // stub pages (e.g. OtakuDesu's broken "Test Otakudesu - 360p" player) have no player at all
         if (r.body.length < 600 && !/<(video|iframe|script|object|embed)\b/i.test(r.body)) return false;
@@ -519,18 +561,33 @@ export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
 async function shEpisode(slug: string): Promise<EpisodeDetail | null> {
   const $ = await load(`/${encodeURIComponent(cleanSlug(slug))}/`, 1800);
   if (!$) return null;
-  const servers: EpisodeDetail["servers"] = [];
+  const embeds: EpisodeDetail["servers"] = [];
   $(".east_player_option").each((_, el) => {
     const embed = $(el).attr("data-embed") || "";
     const src = cheerio.load(embed)("iframe").attr("src") || $(el).attr("data-url") || "";
-    const name = clean($(el).text()) || `Server ${servers.length + 1}`;
-    if (src.startsWith("http")) servers.push({ name, url: src, resolution: resolutionOf(name) });
+    const name = clean($(el).text()) || `Server ${embeds.length + 1}`;
+    if (src.startsWith("http")) embeds.push({ name, url: src, resolution: resolutionOf(name), kind: "iframe" });
   });
-  if (!servers.length) {
+  if (!embeds.length) {
     const src = $("#pembed iframe").attr("src");
-    if (src) servers.push({ name: "Default", url: src, resolution: "Auto" });
+    if (src) embeds.push({ name: "Default", url: src, resolution: "Auto", kind: "iframe" });
   }
   const downloads = parseDownloads($);
+  const [pd, fd] = await Promise.all([
+    pixeldrainServers(downloads).catch(() => []),
+    filedonServers(downloads).catch(() => []),
+  ]);
+  // sametv.online returns 403 Forbidden when embedded cross-origin (no-referrer); drop it
+  // when we have working servers so playback doesn't stall on a dead first server.
+  const usableEmbeds = embeds.filter((s) => !/sametv\.online/i.test(s.url));
+  const rawServers = [...pd, ...fd, ...(usableEmbeds.length || pd.length || fd.length ? usableEmbeds : embeds)];
+  // deduplicate by URL while keeping the entry with a known resolution (e.g. Filedon 1080p over VIP STREAMING Auto)
+  const seen = new Set<string>();
+  const servers = rawServers.filter((s) => {
+    if (seen.has(s.url)) return false;
+    seen.add(s.url);
+    return true;
+  });
   const navHref = (sel: string) => {
     const a = $(sel).find("a").not(".nonex").first();
     const h = a.attr("href");
@@ -542,8 +599,7 @@ async function shEpisode(slug: string): Promise<EpisodeDetail | null> {
     animeSlug: navHref(".nvs.nvsc"),
     prev: navHref(".nvs:not(.nvsc):not(.rght)"),
     next: navHref(".nvs.rght"),
-    // embeds first (source order), then direct Pixeldrain MP4s as reliable backups
-    servers: [...servers, ...(await pixeldrainServers(downloads).catch(() => []))],
+    servers,
     downloads,
   };
 }
@@ -951,7 +1007,7 @@ const knEpisode = (slug: string) =>
 export const ALT = "od--";
 /** Any non-Samehadaku slug (Kuronime "kn--", OtakuDesu "od--", Oploverz "op--", YLnime "yl--"). */
 export const isAlt = (slug: string) => /^(kn|od|op|yl)--/.test(slug);
-const OD = (process.env.OTAKUDESU_BASE || "https://otakudesu.blog").replace(/\/$/, "");
+const OD = (process.env.OTAKUDESU_BASE || "https://otakudesu.host").replace(/\/$/, "");
 const odSlug = (href = "") => slugOf(href);
 const odTitle = (s: string) => clean(s).replace(/\s*\(Episode[^)]*\)/i, "").replace(/\s*Subtitle Indonesia\s*$/i, "").replace(/\s*Sub Indo\s*$/i, "");
 
@@ -1481,11 +1537,21 @@ async function ylAnime(id: string): Promise<AnimeDetail | null> {
 }
 
 type YlStream = { reso: string; link: string };
+function ylDecodeLink(link: string): string {
+  if (!link.startsWith("~")) return link;
+  try {
+    return Buffer.from(link.slice(1), "base64").toString("utf8").split("").reverse().join("");
+  } catch {
+    return "";
+  }
+}
 function ylStreams(html: string): YlStream[] {
-  const raw = html.match(/const\s+streams\s*=\s*(\[[\s\S]*?\]);/)?.[1];
+  const raw = html.match(/const\s+streams\s*=\s*(?:ylBuka\s*\(\s*)?(\[[\s\S]*?\])\s*\)?\s*;/)?.[1];
   if (!raw) return [];
   try {
-    return (JSON.parse(raw) as YlStream[]).filter((s) => typeof s?.link === "string" && /^https:\/\//.test(s.link));
+    return (JSON.parse(raw) as YlStream[])
+      .map((s) => ({ ...s, link: typeof s?.link === "string" ? ylDecodeLink(s.link) : "" }))
+      .filter((s) => /^https:\/\//.test(s.link));
   } catch {
     return [];
   }
