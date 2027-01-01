@@ -44,6 +44,7 @@ export default function VideoPlayer({
   onError: () => void;
 }) {
   const v = useRef<HTMLVideoElement>(null);
+  const trackRef = useRef<HTMLTrackElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
@@ -54,6 +55,7 @@ export default function VideoPlayer({
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [subsOn, setSubsOn] = useState(true);
+  const [cues, setCues] = useState<string[]>([]);
   const [subSize, setSubSize] = useState<"sm" | "md" | "lg">("md");
   const [subBg, setSubBg] = useState<"outline" | "box">("outline");
   const [menu, setMenu] = useState<null | "main" | "speed" | "quality" | "subtitle">(null);
@@ -158,6 +160,51 @@ export default function VideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
 
+  /* ---------- custom WebVTT cue reader (consistent height & crisp outline across all browsers) ---------- */
+  useEffect(() => {
+    setCues([]);
+    const el = v.current;
+    if (!el || !subtitle) return;
+
+    const cleanCue = (raw: string) =>
+      raw
+        .replace(/\{\\[^}]*\}/g, "") // strip ASS override tags like {\an8}
+        .replace(/<\/?(?:b|i|u|c(?:\.[^>]*)?)>/gi, "")
+        .trim();
+
+    let attached: TextTrack | null = null;
+    const onCueChange = () => {
+      if (!attached?.activeCues) return setCues([]);
+      const lines: string[] = [];
+      for (let i = 0; i < attached.activeCues.length; i++) {
+        const c = attached.activeCues[i] as VTTCue;
+        const text = cleanCue(c.text || "");
+        if (text) lines.push(text);
+      }
+      setCues(lines);
+    };
+
+    const bind = () => {
+      const t = trackRef.current?.track || el.textTracks[0];
+      if (!t || t === attached) return;
+      if (attached) attached.removeEventListener("cuechange", onCueChange);
+      attached = t;
+      t.mode = "hidden"; // browser parses VTT & fires cuechange, we render the crisp overlay
+      t.addEventListener("cuechange", onCueChange);
+      onCueChange();
+    };
+
+    bind();
+    const trEl = trackRef.current;
+    trEl?.addEventListener("load", bind);
+    el.textTracks.addEventListener("addtrack", bind);
+    return () => {
+      trEl?.removeEventListener("load", bind);
+      el.textTracks.removeEventListener("addtrack", bind);
+      if (attached) attached.removeEventListener("cuechange", onCueChange);
+    };
+  }, [src, subtitle]);
+
   /* ---------- keyboard (only when nothing else is focused for typing) ---------- */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -228,9 +275,37 @@ export default function VideoPlayer({
         className="absolute inset-0 h-full w-full"
       >
         {subtitle && (
-          <track kind="subtitles" src={subtitle} srcLang="id" label="Indonesia" default />
+          <track ref={trackRef} kind="subtitles" src={subtitle} srcLang="id" label="Indonesia" default />
         )}
       </video>
+
+      {/* elevated anime-style subtitle overlay (automatically lifts above control bar) */}
+      {subtitle && subsOn && cues.length > 0 && (
+        <div
+          className={`pointer-events-none absolute inset-x-4 z-10 flex flex-col items-center gap-1.5 text-center transition-all duration-200 sm:inset-x-8 ${
+            visible ? "bottom-20 sm:bottom-24" : "bottom-9 sm:bottom-14"
+          }`}
+        >
+          {cues.map((line, i) => (
+            <span
+              key={i}
+              className={`max-w-[90%] whitespace-pre-line font-bold leading-snug text-white ${
+                subSize === "sm"
+                  ? "text-sm sm:text-base md:text-lg"
+                  : subSize === "lg"
+                    ? "text-lg sm:text-2xl md:text-3xl"
+                    : "text-base sm:text-xl md:text-2xl"
+              } ${
+                subBg === "box"
+                  ? "rounded-md bg-black/80 px-3 py-1"
+                  : "[text-shadow:0_2px_6px_rgba(0,0,0,0.98),0_0_4px_#000,1.5px_1.5px_0_#000,-1.5px_-1.5px_0_#000,1.5px_-1.5px_0_#000,-1.5px_1.5px_0_#000]"
+              }`}
+            >
+              {line}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* click / tap layer */}
       <div className="absolute inset-0" onPointerUp={onSurface} />
@@ -340,12 +415,6 @@ export default function VideoPlayer({
                 onClick={() => {
                   const next = !subsOn;
                   setSubsOn(next);
-                  const tracks = v.current?.textTracks;
-                  if (tracks) {
-                    for (let i = 0; i < tracks.length; i++) {
-                      tracks[i].mode = next ? "showing" : "hidden";
-                    }
-                  }
                   flash(next ? "Subtitle Aktif" : "Subtitle Mati");
                 }}
                 className={`${btn} ${subsOn ? "text-brand-500" : "text-white/50"}`}
