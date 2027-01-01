@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LayoutDashboard } from "lucide-react";
 import { getMe } from "@/lib/me";
 import { can } from "@/lib/perms";
+import Logo from "./Logo";
 import SearchBox from "./SearchBox";
 import ThemeToggle from "./ThemeToggle";
 import { Avatar, DevTag } from "./UserBadge";
@@ -22,11 +23,8 @@ export default async function Topbar() {
       <div className="mx-auto max-w-[1400px] px-4 py-3 md:px-7 md:py-3.5">
         {/* Top Row: Brand on mobile + Search on desktop + Profile */}
         <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2 md:hidden" aria-label="ReinNime — Home">
-            <span className="grid h-7 w-7 place-items-center rounded-md bg-brand-500 text-xs font-black text-white">
-              R
-            </span>
-            <span className="text-sm font-extrabold tracking-[0.12em]">REINNIME</span>
+          <Link href="/" className="flex items-center md:hidden" aria-label="ReinNime — Home">
+            <Logo size={30} />
           </Link>
 
           {/* Desktop Search + Quick Filters */}
