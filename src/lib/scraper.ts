@@ -167,6 +167,26 @@ async function megaServers(groups: DownloadGroup[]): Promise<EpisodeDetail["serv
 
 const pixeldrainId = (u = "") => u.match(/pixeldrain\.(?:com|net)\/(?:u|api\/file|l)\/([A-Za-z0-9]{6,})/i)?.[1];
 
+/** Is a Pixeldrain file still alive (not 404/410)? Cached 6 hours via lightweight HEAD. */
+const pixeldrainAlive = (id: string) =>
+  unstable_cache(
+    async () => {
+      try {
+        const r = await fetch(`https://pixeldrain.com/api/file/${id}`, {
+          method: "HEAD",
+          headers: { "User-Agent": UA },
+          signal: AbortSignal.timeout(5000),
+          cache: "no-store",
+        });
+        return r.status !== 404 && r.status !== 410 && r.status < 500;
+      } catch {
+        return true; // unknown/timeout -> keep
+      }
+    },
+    ["pd-alive", id],
+    { revalidate: 6 * 3600 },
+  )();
+
 /**
  * Extra direct-video servers built from the episode's Pixeldrain download links (MP4 only):
  * pixeldrain.com/api/file/<id> is a plain video file the native <video> player can stream,
@@ -187,7 +207,9 @@ async function pixeldrainServers(groups: DownloadGroup[]): Promise<EpisodeDetail
         (async () => {
           const target = pixeldrainId(link.url) ? link.url : await resolveRedirect(link.url).catch(() => null);
           const id = pixeldrainId(target || "");
-          if (id) out.push({ name: `Pixeldrain ${res}`, url: `https://pixeldrain.com/api/file/${id}`, resolution: res, kind: "mp4" });
+          if (id && (await pixeldrainAlive(id))) {
+            out.push({ name: `Pixeldrain ${res}`, url: `https://pixeldrain.com/api/file/${id}`, resolution: res, kind: "mp4" });
+          }
         })(),
       );
     }
@@ -326,6 +348,8 @@ export const isEmbedAlive = (url: string) =>
   unstable_cache(
     async () => {
       try {
+        const megaId = url.match(/mega\.(?:nz|co\.nz)\/embed\/([A-Za-z0-9_-]+)/i)?.[1];
+        if (megaId) return await megaAlive(megaId);
         const r = await httpGet(url, 3, 5000);
         if (r.status === 401 || r.status === 403 || r.status === 404 || r.status === 410) return false;
         if (r.status >= 500) return false;
@@ -339,7 +363,7 @@ export const isEmbedAlive = (url: string) =>
         return true;
       }
     },
-    ["embed-alive-v3", url],
+    ["embed-alive-v4", url],
     { revalidate: 1800 },
   )();
 
@@ -575,10 +599,30 @@ export async function getEpisode(slug: string): Promise<EpisodeDetail | null> {
   return shEpisode(slug);
 }
 
+/**
+ * Supplement missing HD (720p/1080p) direct MP4 servers from YLnime when Samehadaku's
+ * links have expired (common on movies like Suzume and older series).
+ */
+async function ylSupplementServers(title: string, slug: string): Promise<EpisodeDetail["servers"]> {
+  const fromTitle = title.match(/^(.*?)\s+Episode\s+([\d.]+)/i);
+  const q = fromTitle ? { title: fromTitle[1], number: fromTitle[2] } : parseEpisodeSlug(slug);
+  if (!q?.title) return [];
+  const series = await findOn("yl", q.title).catch(() => null);
+  if (!series) return [];
+  const a = await ylAnime(series.slug.slice(YLP.length)).catch(() => null);
+  if (!a?.episodes.length) return [];
+  const n = Number(q.number);
+  const ep = a.episodes.find((e) => Number(e.number) === n) || (a.episodes.length === 1 ? a.episodes[0] : null);
+  if (!ep) return [];
+  const detail = await ylEpisode(ep.slug.slice(YLP.length)).catch(() => null);
+  return detail?.servers || [];
+}
+
 /** Samehadaku episode page (the unprefixed/default source). */
 async function shEpisode(slug: string): Promise<EpisodeDetail | null> {
   const $ = await load(`/${encodeURIComponent(cleanSlug(slug))}/`, 1800);
   if (!$) return null;
+  const title = clean($("h1").first().text()) || slug.replace(/-/g, " ");
   const embeds: EpisodeDetail["servers"] = [];
   $(".east_player_option").each((_, el) => {
     const embed = $(el).attr("data-embed") || "";
@@ -591,14 +635,33 @@ async function shEpisode(slug: string): Promise<EpisodeDetail | null> {
     if (src) embeds.push({ name: "Default", url: src, resolution: "Auto", kind: "iframe" });
   }
   const downloads = parseDownloads($);
-  const [pd, fd] = await Promise.all([
+  const [pd, fd, liveEmbeds] = await Promise.all([
     pixeldrainServers(downloads).catch(() => []),
     filedonServers(downloads).catch(() => []),
+    // Drop sametv.online (403 cross-origin) and deleted Mega files ([-6]) up front
+    Promise.all(
+      embeds
+        .filter((s) => !/sametv\.online/i.test(s.url))
+        .map(async (s) => {
+          const megaId = s.url.match(/mega\.(?:nz|co\.nz)\/embed\/([A-Za-z0-9_-]+)/i)?.[1];
+          if (megaId && !(await megaAlive(megaId).catch(() => true))) return null;
+          return s;
+        }),
+    ).then((list) => list.filter((s): s is EpisodeDetail["servers"][number] => !!s)),
   ]);
-  // sametv.online returns 403 Forbidden when embedded cross-origin (no-referrer); drop it
-  // when we have working servers so playback doesn't stall on a dead first server.
-  const usableEmbeds = embeds.filter((s) => !/sametv\.online/i.test(s.url));
-  const rawServers = [...pd, ...fd, ...(usableEmbeds.length || pd.length || fd.length ? usableEmbeds : embeds)];
+
+  // If Samehadaku lacks live 720p or 1080p MP4s (e.g. older series/movies with expired links),
+  // automatically supplement with YLnime's live direct MP4 streams.
+  const has720 = pd.some((s) => s.resolution === "720p");
+  const has1080 = pd.some((s) => s.resolution === "1080p");
+  const ylExtra = has720 && has1080 ? [] : await ylSupplementServers(title, slug).catch(() => []);
+
+  const rawServers = [
+    ...pd,
+    ...ylExtra,
+    ...fd,
+    ...(liveEmbeds.length || pd.length || fd.length || ylExtra.length ? liveEmbeds : embeds),
+  ];
   // deduplicate by URL while keeping the entry with a known resolution (e.g. Filedon 1080p over VIP STREAMING Auto)
   const seen = new Set<string>();
   const servers = rawServers.filter((s) => {
@@ -613,7 +676,7 @@ async function shEpisode(slug: string): Promise<EpisodeDetail | null> {
   };
   return {
     slug,
-    title: clean($("h1").first().text()) || slug.replace(/-/g, " "),
+    title,
     animeSlug: navHref(".nvs.nvsc"),
     prev: navHref(".nvs:not(.nvsc):not(.rght)"),
     next: navHref(".nvs.rght"),
@@ -1364,7 +1427,7 @@ export async function findAltEpisode(animeTitle: string, epNumber: string, after
     const series = await findOn(src, animeTitle).catch(() => null);
     if (!series) continue;
     const a = await altAnimeFn[src](series.slug).catch(() => null);
-    const ep = a?.episodes.find((e) => Number(e.number) === n);
+    const ep = a?.episodes.find((e) => Number(e.number) === n) || (n === 1 && a?.episodes.length === 1 ? a.episodes[0] : undefined);
     if (ep) return ep.slug;
   }
   return null;
@@ -1622,10 +1685,19 @@ async function ylEpisode(id: string): Promise<EpisodeDetail | null> {
   };
 }
 
-/** "ao-ashi-s2-episode-7" → { title: "ao ashi s2", number: "7" } (episode slugs from any source). */
+/**
+ * "ao-ashi-s2-episode-7" → { title: "ao ashi s2", number: "7" }
+ * "suzume-no-tojimari-movie" → { title: "suzume no tojimari", number: "1" }
+ */
 export function parseEpisodeSlug(slug: string) {
-  const m = slug.replace(/^(kn|od|op|yl)--/, "").match(/^(.*?)-episode-([\d.]+)/i);
-  return m ? { title: m[1].replace(/-/g, " "), number: m[2] } : null;
+  const bare = slug.replace(/^(kn|od|op|yl)--/, "");
+  const m = bare.match(/^(.*?)-episode-([\d.]+)/i);
+  if (m) return { title: m[1].replace(/-/g, " "), number: m[2] };
+  const title = bare
+    .replace(/-(sub(title)?-indo(nesia)?|movie|ova|ona|special|bd|blu-?ray)$/gi, "")
+    .replace(/-/g, " ")
+    .trim();
+  return title ? { title, number: "1" } : null;
 }
 
 /**
