@@ -46,6 +46,11 @@ export async function getMediaServers(animeSlug: string | undefined, episodeSlug
   }
   if (!mediaAnimeSlug) return [];
 
+  const subFile = names.find((n) => n.toLowerCase() === "sub.vtt") || names.find((n) => n.toLowerCase().endsWith(".vtt"));
+  const subtitle = subFile
+    ? `/api/media/${encodeURIComponent(mediaAnimeSlug)}/episode-${number}/${encodeURIComponent(subFile)}`
+    : undefined;
+
   return QUALITY.flatMap((quality) => {
     // Always prefer browser-ready .mp4 over .webm and .mkv
     const lower = names.map((n) => ({ orig: n, low: n.toLowerCase() }));
@@ -54,7 +59,13 @@ export async function getMediaServers(animeSlug: string | undefined, episodeSlug
       lower.find((x) => x.low === `${quality}.webm`) ||
       lower.find((x) => x.low === `${quality}.mkv`);
     return hit
-      ? [{ name: `ReinNime ${quality}`, url: `/api/media/${encodeURIComponent(mediaAnimeSlug)}/episode-${number}/${encodeURIComponent(hit.orig)}`, resolution: quality, kind: "mp4" as const }]
+      ? [{
+          name: `ReinNime ${quality}`,
+          url: `/api/media/${encodeURIComponent(mediaAnimeSlug)}/episode-${number}/${encodeURIComponent(hit.orig)}`,
+          resolution: quality,
+          kind: "mp4" as const,
+          subtitle,
+        }]
       : [];
   });
 }

@@ -43,7 +43,7 @@ export type EpisodeDetail = {
   animeSlug?: string;
   prev?: string;
   next?: string;
-  servers: { name: string; url: string; resolution: string; kind?: "iframe" | "mp4" }[];
+  servers: { name: string; url: string; resolution: string; kind?: "iframe" | "mp4"; subtitle?: string }[];
   downloads: DownloadGroup[];
 };
 export type BatchDetail = { slug: string; title: string; image: string; downloads: DownloadGroup[] };

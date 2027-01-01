@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { probeServersAction } from "@/lib/actions";
 import VideoPlayer from "./VideoPlayer";
 
-type Server = { name: string; url: string; resolution: string; kind?: "iframe" | "mp4" };
+type Server = { name: string; url: string; resolution: string; kind?: "iframe" | "mp4"; subtitle?: string };
 
 /* ---- fullscreen + orientation helpers (with WebKit-prefixed fallbacks) ---- */
 type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> };
@@ -216,6 +216,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
           <VideoPlayer
             key={current.url}
             src={current.url}
+            subtitle={current.subtitle}
             resumeKey={typeof window === "undefined" ? "" : window.location.pathname}
             quality={{ current: res!, options: liveResolutions, onPick: pick }}
             isFullscreen={isFs}

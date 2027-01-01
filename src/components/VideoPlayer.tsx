@@ -1,6 +1,6 @@
 "use client";
 import {
-  Check, FastForward, Gauge, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, Volume1, Volume2, VolumeX,
+  Check, FastForward, Gauge, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, Subtitles, Volume1, Volume2, VolumeX,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -32,9 +32,10 @@ const store = {
 };
 
 export default function VideoPlayer({
-  src, resumeKey, quality, isFullscreen, onFullscreen, onLoaded, onError,
+  src, subtitle, resumeKey, quality, isFullscreen, onFullscreen, onLoaded, onError,
 }: {
   src: string;
+  subtitle?: string;
   resumeKey: string;
   quality: Quality;
   isFullscreen: boolean;
@@ -52,6 +53,7 @@ export default function VideoPlayer({
   const [vol, setVol] = useState(1);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [subsOn, setSubsOn] = useState(true);
   const [menu, setMenu] = useState<null | "main" | "speed" | "quality">(null);
   const [show, setShow] = useState(true);
   const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
@@ -212,8 +214,13 @@ export default function VideoPlayer({
         src={src}
         playsInline
         preload="metadata"
+        crossOrigin={subtitle ? "anonymous" : undefined}
         className="absolute inset-0 h-full w-full"
-      />
+      >
+        {subtitle && (
+          <track kind="subtitles" src={subtitle} srcLang="id" label="Indonesia" default />
+        )}
+      </video>
 
       {/* click / tap layer */}
       <div className="absolute inset-0" onPointerUp={onSurface} />
@@ -316,7 +323,28 @@ export default function VideoPlayer({
             {fmt(time)} <span className="text-white/50">/ {fmt(dur)}</span>
           </span>
 
-          <div className="relative ml-auto">
+          <div className="relative ml-auto flex items-center gap-0.5">
+            {subtitle && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !subsOn;
+                  setSubsOn(next);
+                  const tracks = v.current?.textTracks;
+                  if (tracks) {
+                    for (let i = 0; i < tracks.length; i++) {
+                      tracks[i].mode = next ? "showing" : "hidden";
+                    }
+                  }
+                  flash(next ? "Subtitle Aktif" : "Subtitle Mati");
+                }}
+                className={`${btn} ${subsOn ? "text-brand-500" : "text-white/50"}`}
+                aria-label="Subtitle"
+                title="Subtitle (CC)"
+              >
+                <Subtitles size={19} />
+              </button>
+            )}
             <button
               onClick={() => setMenu(menu ? null : "main")}
               className={`${btn} ${menu ? "rotate-45" : ""}`}

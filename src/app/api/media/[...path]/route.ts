@@ -68,7 +68,7 @@ async function serve(request: Request, { params }: P) {
   if (!parts.length || parts.some((p) => !/^[a-z0-9][a-z0-9._-]{0,179}$/i.test(p))) return new Response("Not found", { status: 404 });
   const root = path.resolve(mediaRoot);
   const file = path.resolve(root, ...parts);
-  if (!file.startsWith(`${root}${path.sep}`) || !/\.(mp4|webm|mkv)$/i.test(file)) return new Response("Not found", { status: 404 });
+  if (!file.startsWith(`${root}${path.sep}`) || !/\.(mp4|webm|mkv|vtt)$/i.test(file)) return new Response("Not found", { status: 404 });
   let info;
   try { info = await stat(file); } catch { return new Response("Not found", { status: 404 }); }
   if (!info.isFile()) return new Response("Not found", { status: 404 });
@@ -81,7 +81,13 @@ async function serve(request: Request, { params }: P) {
     try { info = await stat(playable); } catch { return new Response("Media unavailable", { status: 500 }); }
   }
 
-  const headers = new Headers({ "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=3600", "Content-Type": playable.toLowerCase().endsWith(".webm") ? "video/webm" : "video/mp4" });
+  const low = playable.toLowerCase();
+  const contentType = low.endsWith(".vtt")
+    ? "text/vtt; charset=utf-8"
+    : low.endsWith(".webm")
+      ? "video/webm"
+      : "video/mp4";
+  const headers = new Headers({ "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=3600", "Content-Type": contentType });
   const range = request.headers.get("range");
   if (!range) {
     headers.set("Content-Length", String(info.size));
