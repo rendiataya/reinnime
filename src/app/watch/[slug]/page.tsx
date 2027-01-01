@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Heart, List, Play } from "lucide-react";
 import { cleanSlug, findAltEpisode, getAnime, getEpisode, parseEpisodeSlug, parseTriedParam, sourceOf, type SourceId } from "@/lib/scraper";
+import { getMediaServers } from "@/lib/media";
 import { getMe, publicMe } from "@/lib/me";
 import { getCatalog, getComments, getLikes } from "@/lib/db";
 import Player from "@/components/Player";
@@ -45,10 +46,14 @@ export default async function WatchPage({ params, searchParams }: P) {
   const tried = parseTriedParam(triedRaw);
   const ep = await getEpisode(slug).catch(() => null);
 
+  // Local VPS videos (/srv/reinnime-media) are always checked and offered first
+  const localServers = ep ? await getMediaServers(ep.animeSlug, slug, ep.title).catch(() => []) : [];
+  const allServers = ep ? [...localServers, ...ep.servers] : [];
+
   // Fallback: the primary source doesn't have it / is down / has no players, or the user asked
   // for another source (?alt=1) → jump to the same episode on the next source in the chain.
   const src = sourceOf(slug);
-  if (src !== "op" && (!ep || ep.servers.length === 0 || alt)) {
+  if (src !== "op" && (!ep || allServers.length === 0 || alt)) {
     const altSlug = await altEpisodeFor(slug, ep?.title, src, tried);
     if (altSlug) redirect(`/watch/${altSlug}?tried=${[...tried, src].join(",")}`);
   }
@@ -82,7 +87,7 @@ export default async function WatchPage({ params, searchParams }: P) {
       {/* Centered Cinema Player Stage */}
       <div className="mx-auto max-w-[1080px]">
         <Player
-          servers={ep.servers}
+          servers={allServers}
           altHref={src === "op" || alt ? undefined : `/watch/${encodeURIComponent(slug)}?alt=1&tried=${[...tried, src].join(",")}`}
         />
       </div>
