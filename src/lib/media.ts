@@ -16,19 +16,46 @@ export async function getMediaServers(animeSlug: string | undefined, episodeSlug
     (/\bmovie\b/i.test(title) || /-movie$/i.test(episodeSlug) ? "1" : undefined);
   if (!number || !/^\d+(?:\.\d+)?$/.test(number)) return [];
   const cleanSlug = animeSlug.replace(/^(kn|sh|od|op|yl)--/, "");
+
+  const candidates = [cleanSlug];
+  if (cleanSlug !== animeSlug) candidates.push(animeSlug);
+
+  // Also check prefix-matched folders (e.g. "toumei-na-yoru-ni-kakeru" <-> full subtitle slug)
+  try {
+    const dirs = (await readdir(ROOT)).filter((d) => !d.startsWith(".") && safe(d));
+    const normClean = cleanSlug.toLowerCase();
+    for (const d of dirs) {
+      const nd = d.toLowerCase();
+      if (candidates.includes(d)) continue;
+      const [short, long] = nd.length <= normClean.length ? [nd, normClean] : [normClean, nd];
+      if (short.length >= 12 && long.startsWith(short)) candidates.push(d);
+    }
+  } catch { /* mediaRoot not present */ }
+
   let names: string[] = [];
-  let mediaAnimeSlug = cleanSlug;
-  let folder = path.join(ROOT, mediaAnimeSlug, `episode-${number}`);
-  try { names = await readdir(folder); } catch {
-    // Continue to accept folders created with the old source-prefixed slug.
-    if (cleanSlug === animeSlug) return [];
-    mediaAnimeSlug = animeSlug;
-    folder = path.join(ROOT, animeSlug, `episode-${number}`);
-    try { names = await readdir(folder); } catch { return []; }
+  let mediaAnimeSlug = "";
+  for (const cand of candidates) {
+    try {
+      const list = await readdir(path.join(ROOT, cand, `episode-${number}`));
+      if (list.some((n) => /^(1080p|720p|480p|360p)\.(mp4|webm|mkv)$/i.test(n))) {
+        names = list;
+        mediaAnimeSlug = cand;
+        break;
+      }
+    } catch { /* try next candidate */ }
   }
+  if (!mediaAnimeSlug) return [];
+
   return QUALITY.flatMap((quality) => {
-    const filename = names.find((n) => n.toLowerCase() === `${quality}.mp4` || n.toLowerCase() === `${quality}.webm` || n.toLowerCase() === `${quality}.mkv`);
-    return filename ? [{ name: `ReinNime ${quality}`, url: `/api/media/${encodeURIComponent(mediaAnimeSlug)}/episode-${number}/${encodeURIComponent(filename)}`, resolution: quality, kind: "mp4" as const }] : [];
+    // Always prefer browser-ready .mp4 over .webm and .mkv
+    const lower = names.map((n) => ({ orig: n, low: n.toLowerCase() }));
+    const hit =
+      lower.find((x) => x.low === `${quality}.mp4`) ||
+      lower.find((x) => x.low === `${quality}.webm`) ||
+      lower.find((x) => x.low === `${quality}.mkv`);
+    return hit
+      ? [{ name: `ReinNime ${quality}`, url: `/api/media/${encodeURIComponent(mediaAnimeSlug)}/episode-${number}/${encodeURIComponent(hit.orig)}`, resolution: quality, kind: "mp4" as const }]
+      : [];
   });
 }
 

@@ -13,6 +13,20 @@ type P = { params: Promise<{ path: string[] }> };
 const run = promisify(execFile);
 const conversions = new Map<string, Promise<string>>();
 
+async function probeCodecs(source: string): Promise<{ v?: string; pix?: string; a?: string }> {
+  try {
+    const { stdout } = await run("/usr/bin/ffprobe", [
+      "-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt", "-of", "json", source,
+    ], { timeout: 10000 });
+    const streams = (JSON.parse(stdout) as { streams?: { codec_type?: string; codec_name?: string; pix_fmt?: string }[] }).streams || [];
+    const v = streams.find((s) => s.codec_type === "video");
+    const a = streams.find((s) => s.codec_type === "audio");
+    return { v: v?.codec_name, pix: v?.pix_fmt, a: a?.codec_name };
+  } catch {
+    return {};
+  }
+}
+
 async function playableMkv(source: string, size: number, modified: number) {
   const cacheDir = path.join(mediaRoot, ".cache");
   const key = createHash("sha256").update(`${source}:${size}:${modified}`).digest("hex");
@@ -24,11 +38,18 @@ async function playableMkv(source: string, size: number, modified: number) {
     await mkdir(cacheDir, { recursive: true });
     const temporary = `${output}.${process.pid}.tmp.mp4`;
     try {
+      const { v, pix, a } = await probeCodecs(source);
+      const copyV = v === "h264" && (!pix || pix === "yuv420p" || pix === "yuvj420p");
+      const copyA = a === "aac";
+      const vArgs = copyV
+        ? ["-c:v", "copy"]
+        : ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-threads", "1", "-pix_fmt", "yuv420p"];
+      const aArgs = copyA ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "160k"];
       await run("/usr/bin/ffmpeg", [
         "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", source,
         "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-threads", "1", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-f", "mp4", temporary,
+        ...vArgs, ...aArgs,
+        "-movflags", "+faststart", "-f", "mp4", temporary,
       ], { timeout: 6 * 60 * 60 * 1000, maxBuffer: 1024 * 1024 });
       await rename(temporary, output);
       return output;
