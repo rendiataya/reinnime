@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getMe } from "@/lib/me";
 import { can } from "@/lib/perms";
-import { knSearch, search, titleKey, ylSearch } from "@/lib/scraper";
+import { dedupeCards, knSearch, search, ylSearch } from "@/lib/scraper";
 
 export async function GET(req: Request) {
   const me = await getMe();
@@ -17,22 +17,17 @@ export async function GET(req: Request) {
     ylSearch(q).catch(() => []),
   ]);
 
-  const seen = new Set<string>();
-  const items = [...shRes.items, ...kn, ...yl]
-    .map((c) => ({
-      slug: c.slug.replace(/^(kn|sh|od|op|yl)--/, ""),
-      rawSlug: c.slug,
-      title: c.title,
-      image: c.image,
-      status: c.status || "",
-    }))
-    .filter((c) => {
-      const k = titleKey(c.title);
-      if (!c.slug || !k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    })
-    .slice(0, 12);
+  const items = dedupeCards(
+    [...shRes.items, ...kn, ...yl]
+      .map((c) => ({
+        slug: c.slug.replace(/^(kn|sh|od|op|yl)--/, ""),
+        rawSlug: c.slug,
+        title: c.title,
+        image: c.image,
+        status: c.status || "",
+      }))
+      .filter((c) => !!c.slug),
+  ).slice(0, 12);
 
   return NextResponse.json({ items });
 }

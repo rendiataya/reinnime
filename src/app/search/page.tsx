@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { altSearch, knSearch, search, titleKey, GENRES } from "@/lib/scraper";
+import { altSearch, dedupeCards, knSearch, search, GENRES } from "@/lib/scraper";
 import { CardGrid } from "@/components/AnimeCard";
 import { withLikes } from "@/lib/withLikes";
 import Pager from "@/components/Pager";
@@ -57,15 +57,8 @@ async function Results({ q, page }: { q: string; page: number }) {
   const data = await search(q, page).catch(() => ({ items: [], page, hasNext: false }));
   const kn = await knP;
   const alt = data.items.length + kn.length < 6 ? await altP : [];
-  // one card per series: the same anime from another site (e.g. "ReLife" / "ReLife BD",
-  // "Yuru Camp△ Season 3" / "Yuru Camp Season 3") is merged into the first source's card
-  const seen = new Set<string>();
-  const merged = [...kn, ...data.items, ...alt].filter((c) => {
-    const k = titleKey(c.title);
-    if (!k || seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
+  // one card per series/season: merges truncated titles, bracketed titles, and spelling drift
+  const merged = dedupeCards([...kn, ...data.items, ...alt]);
   const items = await withLikes(merged);
   if (!items.length) return <p className="muted py-10 text-center text-sm">Tidak ada hasil. Coba kata kunci lain.</p>;
   return (

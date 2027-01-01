@@ -1391,13 +1391,7 @@ export async function findAltAnime(title: string, after: SourceId = "sh", tried:
 /** Search every fallback source and merge (deduplicated by title). Samehadaku is separate. */
 export async function altSearch(q: string): Promise<Card[]> {
   const [yl, od, op] = await Promise.all([ylSearch(q).catch(() => []), odSearch(q).catch(() => []), opSearch(q).catch(() => [])]);
-  const seen = new Set<string>();
-  const merged = [...yl, ...od, ...op].filter((c) => {
-    const k = titleKey(c.title);
-    if (seen.has(k) || !c.image) return false;
-    seen.add(k);
-    return true;
-  }).slice(0, 12);
+  const merged = dedupeCards([...yl, ...od, ...op].filter((c) => !!c.image)).slice(0, 12);
   // hide series that can't be played at all (no working server on the newest episodes)
   const ok = await Promise.all(merged.map((c) => isPlayableSeries(c.slug).catch(() => true)));
   return merged.filter((_, i) => ok[i]);
@@ -1701,17 +1695,77 @@ export function parseEpisodeSlug(slug: string) {
 }
 
 /**
- * Identity of a series across sources, ignoring release tags and spelling noise:
- * "ReLife BD" = "ReLIFE", "Yuru Camp△ Season 3" = "Yuru Camp S3" = "Yuru Camp 3rd Season".
- * Words that change *which* series it is (movie, special, ova, part 2…) are kept.
+ * Extract season / part / cour discriminator so Season 1, Season 2, Part 2, OVA, etc.
+ * are NEVER accidentally merged as duplicates.
  */
-export function titleKey(title: string) {
-  return title
+function seasonTag(title: string): string {
+  const s = title
     .toLowerCase()
-    .replace(/[\[(].*?[\])]/g, " ") // "(TV)", "[BD]"
-    .replace(/\b(sub(title)?\s*indo(nesia)?|bd|blu-?ray|batch|uncensored|end|tamat|complete[d]?|hd|fhd|x26[45])\b/g, " ")
     .replace(/\b(\d+)(st|nd|rd|th)\s+season\b/g, " season $1 ")
     .replace(/\bs(\d+)\b/g, " season $1 ")
-    .replace(/\bseason\s+1\b/g, " ")
+    .replace(/\b(ii|iii|iv)\b/g, (_, r: string) => ` season ${{ ii: 2, iii: 3, iv: 4 }[r]} `);
+  const parts: string[] = [];
+  const season = s.match(/\bseason\s+(\d+)\b/)?.[1];
+  if (season && season !== "1") parts.push(`s${season}`);
+  const part = s.match(/\bpart\s+(\d+)\b/)?.[1];
+  if (part && part !== "1") parts.push(`p${part}`);
+  const cour = s.match(/\bcour\s+(\d+)\b/)?.[1];
+  if (cour && cour !== "1") parts.push(`c${cour}`);
+  if (/\bova\b/.test(s)) parts.push("ova");
+  if (/\bspecial\b/.test(s)) parts.push("sp");
+  return parts.join("-");
+}
+
+/**
+ * Normalized base title without season/release noise and romanization spelling drift
+ * (e.g. "[Oshi no Ko] 3rd Season" -> "oshinoko", "Toumei" -> "tomei", "Koi wo" -> "koio").
+ */
+function baseTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    // only strip known release tags inside brackets/parens — keep real titles like "[Oshi no Ko]"
+    .replace(/[\[(]\s*(tv|bd|blu-?ray|batch|sub(\s*indo)?|uncensored|end|tamat|movie|ova|ona|special|\d{4})\s*[\])]/gi, " ")
+    .replace(/\b(sub(title)?\s*indo(nesia)?|bd|blu-?ray|batch|uncensored|end|tamat|complete[d]?|hd|fhd|x26[45]|the\s+movie|movie|tv)\b/g, " ")
+    .replace(/\b(\d+)(st|nd|rd|th)\s+season\b/g, " ")
+    .replace(/\bseason\s+\d+\b/g, " ")
+    .replace(/\bs\d+\b/g, " ")
+    .replace(/\b(part|cour)\s+\d+\b/g, " ")
+    .replace(/\b(ova|special)\b/g, " ")
+    .replace(/ou/g, "o")
+    .replace(/uu/g, "u")
+    .replace(/\bwo\b/g, "o")
     .replace(/[^a-z0-9]+/g, "");
+}
+
+/**
+ * Identity of a series across sources, ignoring release tags, quotes/brackets, and
+ * spelling noise while keeping distinct seasons/parts separate.
+ */
+export function titleKey(title: string) {
+  const base = baseTitleKey(title);
+  const tag = seasonTag(title);
+  return tag ? `${base}#${tag}` : base;
+}
+
+/**
+ * Deduplicate anime cards from multiple scrapers into a single entry per series/season.
+ * Catches exact matches, bracketed titles ("[Oshi no Ko]"), romanization drift, and
+ * truncated titles ("Toumei na Yoru ni Kakeru" vs "Toumei na Yoru ni Kakeru Kimi to…").
+ */
+export function dedupeCards<T extends { title: string }>(cards: T[]): T[] {
+  const kept: { card: T; base: string; tag: string }[] = [];
+  for (const card of cards) {
+    const base = baseTitleKey(card.title);
+    if (!base) continue;
+    const tag = seasonTag(card.title);
+    const dup = kept.some((k) => {
+      if (k.tag !== tag) return false;
+      if (k.base === base) return true;
+      const [short, long] = k.base.length <= base.length ? [k.base, base] : [base, k.base];
+      // Truncated title prefix match (at least 12 chars so short unrelated titles never collide)
+      return short.length >= 12 && long.startsWith(short);
+    });
+    if (!dup) kept.push({ card, base, tag });
+  }
+  return kept.map((k) => k.card);
 }
