@@ -21,12 +21,12 @@ const RELEASES: Release[] = [
     title: "Redesign Deep Obsidian & Streaming HD 720p/1080p",
     badge: "Terbaru",
     items: [
-      "Tampilan baru Deep Obsidian (#0A0A0B) yang lebih gelap, bersih, borderless, dengan navigasi ikon ramping di sisi kiri.",
-      "Perbaikan scraper HD: dukungan penuh 720p & 1080p direct MP4 (Pixeldrain, Filedon, & YLnime) + otomatis melengkapi server untuk movie dan anime lama.",
-      "Filter otomatis server mati (404/Mega terhapus) & host yang memblokir iframe (seperti nova.storage).",
+      "Tampilan baru Deep Obsidian yang lebih gelap, bersih, borderless, dengan navigasi ikon ramping di sisi kiri.",
+      "Peningkatan streaming HD: kualitas 720p & 1080p kini lebih lancar dan tersedia lebih luas, termasuk untuk movie dan anime lama.",
+      "Pemilihan server otomatis lebih pintar — server yang bermasalah atau tidak bisa diputar langsung dilewati ke server aktif.",
       "Halaman Watch baru dengan tombol kualitas 1080p/720p/480p/360p langsung di bawah player, horizontal episode filmstrip, dan kartu Berikutnya.",
       "Halaman Detail Anime dengan kolom dossier sticky di kiri dan daftar episode 2 kolom dengan progress bar.",
-      "Riwayat Pencarian (dropdown saat mengetik & halaman Cari) + search bar mobile yang lebih besar.",
+      "Riwayat Pencarian (dropdown saat mengetik & halaman Cari) serta search bar mobile yang lebih besar.",
     ],
   },
   {

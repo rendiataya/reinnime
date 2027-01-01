@@ -275,7 +275,7 @@ export default function Player({ servers, altHref }: { servers: Server[]; altHre
 
         <span className="muted hidden items-center gap-1.5 px-2 text-xs font-medium sm:inline-flex">
           <RotateCw size={12} />
-          {current.name} · Server {idx + 1}/{byRes.get(res!)!.length}
+          Server {idx + 1}/{byRes.get(res!)!.length}
         </span>
 
         <div className="ml-auto flex items-center gap-1.5">

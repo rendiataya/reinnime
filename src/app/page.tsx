@@ -155,7 +155,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ d
                       {leadEp.title}
                     </h3>
                     <p className="mt-1 text-xs font-medium text-white/75">
-                      {leadEp.status || "Baru rilis"} · Direct MP4 &amp; Filedon HD
+                      {leadEp.status || "Baru rilis"} · Sub Indo · HD 1080p
                     </p>
                   </div>
                 </Link>
