@@ -5,6 +5,7 @@ import { CardGrid } from "@/components/AnimeCard";
 import { withLikes } from "@/lib/withLikes";
 import Pager from "@/components/Pager";
 import SectionTitle from "@/components/SectionTitle";
+import SearchHistorySection from "@/components/SearchHistorySection";
 
 export const metadata = { title: "Cari", robots: { index: false, follow: true } };
 
@@ -15,16 +16,20 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
 
   if (!q) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-7">
         <SectionTitle title="Cari Anime" />
-        <form action="/search" className="md:hidden">
-          <input name="q" type="search" autoFocus placeholder="Ketik judul anime…" className="surface bordered h-12 w-full rounded-full border px-5 outline-none focus:border-brand-500" />
-        </form>
+        <SearchHistorySection />
         <div>
-          <h3 className="muted mb-3 text-sm font-semibold">Atau jelajahi berdasarkan genre</h3>
+          <h3 className="muted mb-3 text-xs font-bold uppercase tracking-[0.12em]">
+            Atau jelajahi berdasarkan genre
+          </h3>
           <div className="flex flex-wrap gap-2">
             {GENRES.map((g) => (
-              <Link key={g.slug} href={`/genre/${g.slug}`} className="surface bordered rounded-full border px-4 py-1.5 text-sm hover:border-brand-500 hover:text-brand-500">
+              <Link
+                key={g.slug}
+                href={`/genre/${g.slug}`}
+                className="surface rounded-md px-3.5 py-1.5 text-xs font-semibold transition hover:bg-brand-500 hover:text-white"
+              >
                 {g.name}
               </Link>
             ))}
