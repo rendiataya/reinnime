@@ -92,3 +92,26 @@ body {
 .no-scrollbar { scrollbar-width: none; }
 
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+/* Anime-style WebVTT subtitles: crisp white text with sharp dark outline (no clunky black box) */
+video::cue {
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 700;
+  color: #ffffff;
+  background-color: transparent;
+  line-height: 1.35;
+  text-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.95),
+    0 0 3px rgba(0, 0, 0, 0.95),
+    1px 1px 0 #000,
+    -1px -1px 0 #000,
+    1px -1px 0 #000,
+    -1px 1px 0 #000;
+  font-size: clamp(15px, 2.3vw, 24px);
+}
+video[data-sub-size="sm"]::cue { font-size: clamp(13px, 1.8vw, 19px); }
+video[data-sub-size="lg"]::cue { font-size: clamp(18px, 2.9vw, 31px); }
+video[data-sub-bg="box"]::cue {
+  background-color: rgba(10, 10, 11, 0.78);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+}

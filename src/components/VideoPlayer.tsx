@@ -54,7 +54,9 @@ export default function VideoPlayer({
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [subsOn, setSubsOn] = useState(true);
-  const [menu, setMenu] = useState<null | "main" | "speed" | "quality">(null);
+  const [subSize, setSubSize] = useState<"sm" | "md" | "lg">("md");
+  const [subBg, setSubBg] = useState<"outline" | "box">("outline");
+  const [menu, setMenu] = useState<null | "main" | "speed" | "quality" | "subtitle">(null);
   const [show, setShow] = useState(true);
   const [hover, setHover] = useState<{ x: number; t: number } | null>(null);
   const [toast, setToast] = useState("");
@@ -71,7 +73,13 @@ export default function VideoPlayer({
       if (v.current && !v.current.paused) { setShow(false); setMenu(null); }
     }, 2800);
   }, []);
-  useEffect(() => () => clearTimeout(hideT.current), []);
+  useEffect(() => {
+    const sz = store.get("rn-sub-size");
+    if (sz === "sm" || sz === "md" || sz === "lg") setSubSize(sz);
+    const bg = store.get("rn-sub-bg");
+    if (bg === "outline" || bg === "box") setSubBg(bg);
+    return () => clearTimeout(hideT.current);
+  }, []);
 
   const flash = (t: string) => { setToast(t); setTimeout(() => setToast(""), 1600); };
 
@@ -215,6 +223,8 @@ export default function VideoPlayer({
         playsInline
         preload="metadata"
         crossOrigin={subtitle ? "anonymous" : undefined}
+        data-sub-size={subSize}
+        data-sub-bg={subBg}
         className="absolute inset-0 h-full w-full"
       >
         {subtitle && (
@@ -364,7 +374,41 @@ export default function VideoPlayer({
                       <span className="flex items-center gap-2"><Gauge size={15} /> Kecepatan</span>
                       <span className="text-white/60">{speed === 1 ? "Normal" : `${speed}x`}</span>
                     </button>
+                    {subtitle && (
+                      <button onClick={() => setMenu("subtitle")} className="flex w-full items-center justify-between px-4 py-2.5 hover:bg-white/10">
+                        <span className="flex items-center gap-2"><Subtitles size={15} /> Gaya Subtitle</span>
+                        <span className="text-white/60">{subSize === "sm" ? "Kecil" : subSize === "lg" ? "Besar" : "Normal"}</span>
+                      </button>
+                    )}
                   </>
+                )}
+                {menu === "subtitle" && (
+                  <div className="space-y-1 p-2">
+                    <p className="px-2 pt-1 text-[10px] font-bold uppercase tracking-wider text-white/50">Ukuran</p>
+                    <div className="grid grid-cols-3 gap-1">
+                      {([["sm", "Kecil"], ["md", "Normal"], ["lg", "Besar"]] as const).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          onClick={() => { setSubSize(k); store.set("rn-sub-size", k); }}
+                          className={`rounded-lg py-1.5 text-xs font-semibold ${subSize === k ? "bg-brand-500 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="px-2 pt-2 text-[10px] font-bold uppercase tracking-wider text-white/50">Latar</p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {([["outline", "Outline"], ["box", "Kotak Gelap"]] as const).map(([k, lbl]) => (
+                        <button
+                          key={k}
+                          onClick={() => { setSubBg(k); store.set("rn-sub-bg", k); }}
+                          className={`rounded-lg py-1.5 text-xs font-semibold ${subBg === k ? "bg-brand-500 text-white" : "bg-white/10 text-white/80 hover:bg-white/20"}`}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 {menu === "quality" && quality.options.map((r) => (
                   <button key={r} onClick={() => { setMenu(null); if (r !== quality.current) quality.onPick(r); }} className="flex w-full items-center justify-between px-4 py-2.5 hover:bg-white/10">
