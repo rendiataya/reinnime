@@ -1,17 +1,30 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bookmark, History, LayoutDashboard, Settings, Star } from "lucide-react";
+import {
+  Bookmark,
+  CalendarDays,
+  Clock,
+  History,
+  Home,
+  LayoutDashboard,
+  LayoutGrid,
+  ListVideo,
+  Package,
+  Settings,
+  Star,
+} from "lucide-react";
+import { LogoMark } from "./Logo";
 import { isActive } from "./nav";
 import ThemeToggle from "./ThemeToggle";
 
 const PRIMARY_SPINE = [
-  { href: "/", num: "01", label: "Home" },
-  { href: "/latest", num: "02", label: "Baru" },
-  { href: "/jadwal", num: "03", label: "Jadwal" },
-  { href: "/anime", num: "04", label: "Katalog" },
-  { href: "/batch", num: "05", label: "Batch" },
-  { href: "/genre", num: "06", label: "Genre" },
+  { href: "/", label: "Home", icon: Home },
+  { href: "/latest", label: "Baru", icon: Clock },
+  { href: "/jadwal", label: "Jadwal", icon: CalendarDays },
+  { href: "/anime", label: "Katalog", icon: ListVideo },
+  { href: "/batch", label: "Batch", icon: Package },
+  { href: "/genre", label: "Genre", icon: LayoutGrid },
 ];
 
 const UTILITY_SPINE = [
@@ -29,18 +42,18 @@ export default function Sidebar({ showDashboard }: { showDashboard?: boolean }) 
 
   return (
     <aside className="surface fixed inset-y-0 left-0 z-40 hidden w-16 flex-col items-center py-4 md:flex">
-      {/* Sharp ReinNime monogram mark */}
+      {/* ReinNime Brand Mark */}
       <Link
         href="/"
         aria-label="ReinNime — Home"
-        className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-brand-500 text-base font-black tracking-tight text-white transition hover:bg-brand-600"
+        className="shrink-0 transition hover:scale-105"
       >
-        R
+        <LogoMark size={34} />
       </Link>
 
-      {/* Numbered Editorial Index Navigation */}
-      <nav aria-label="Navigasi utama" className="mt-6 flex w-full flex-1 flex-col items-center gap-1.5 px-1.5">
-        {PRIMARY_SPINE.map(({ href, num, label }) => {
+      {/* Primary Icon + Label Navigation */}
+      <nav aria-label="Navigasi utama" className="mt-6 flex w-full flex-1 flex-col items-center gap-1 px-1.5">
+        {PRIMARY_SPINE.map(({ href, label, icon: Icon }) => {
           const active = isActive(path, href);
           return (
             <Link
@@ -49,22 +62,16 @@ export default function Sidebar({ showDashboard }: { showDashboard?: boolean }) 
               prefetch
               title={label}
               className={`group relative flex w-full flex-col items-center justify-center rounded-lg py-2 transition ${
-                active ? "surface-2" : "hover:surface-2/70"
+                active ? "surface-2 text-brand-500" : "muted hover:surface-2/70 hover:text-[var(--text)]"
               }`}
             >
               {active && (
                 <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-brand-500" />
               )}
-              <span
-                className={`text-xs font-extrabold tabular-nums leading-none ${
-                  active ? "text-[var(--text)]" : "muted group-hover:text-[var(--text)]"
-                }`}
-              >
-                {num}
-              </span>
+              <Icon size={18} strokeWidth={active ? 2.3 : 1.8} />
               <span
                 className={`mt-1 text-[9px] font-semibold tracking-wide ${
-                  active ? "text-brand-500" : "muted group-hover:text-[var(--text)]"
+                  active ? "text-[var(--text)]" : "muted group-hover:text-[var(--text)]"
                 }`}
               >
                 {label}
