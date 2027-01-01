@@ -1,13 +1,14 @@
 "use client";
 import Link from "next/link";
 import {
-  Activity, Ban, BarChart3, ChevronDown, Clock, Gift, ImageIcon, Megaphone, MessageSquare, Pencil, Plus, Search, Tag as TagIcon, Trash2, Users, VolumeX,
+  Activity, Ban, BarChart3, ChevronDown, Clock, Film, Gift, ImageIcon, Megaphone, MessageSquare, Pencil, Plus, Search, Tag as TagIcon, Trash2, Users, VolumeX,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { deleteBannerAction, deleteTagAction, saveBannerAction, saveTagAction } from "@/lib/actions";
 import type { Announcement, AutoRule, Banner, Tag, TagStyle } from "@/lib/db";
 import { AnnouncementsTab, RewardsTab } from "./DashboardExtra";
+import MediaTab from "./MediaTab";
 import { untilText } from "@/lib/perms";
 import TagChip, { BannerLayer, TAG_ICONS, bannerStyle } from "@/components/TagChip";
 import UserBadge, { Avatar } from "@/components/UserBadge";
@@ -24,6 +25,7 @@ type Stats = { users: number; active24h: number; comments: number; watchHours: n
 
 const TABS = [
   { id: "overview", label: "Ringkasan", icon: BarChart3 },
+  { id: "media", label: "Video", icon: Film },
   { id: "users", label: "Akun", icon: Users },
   { id: "tags", label: "Tag", icon: TagIcon },
   { id: "banners", label: "Banner", icon: ImageIcon },
@@ -68,6 +70,7 @@ export default function Dashboard({
         ))}
       </div>
       {tab === "overview" && <Overview stats={stats} users={users} catalog={catalog} />}
+      {tab === "media" && <MediaTab />}
       {tab === "users" && <UsersTab users={users} catalog={catalog} selfUid={selfUid} />}
       {tab === "tags" && <TagsTab catalog={catalog} />}
       {tab === "banners" && <BannersTab catalog={catalog} />}

@@ -10,7 +10,10 @@ const safe = (s: string) => /^[a-z0-9][a-z0-9._-]{0,179}$/i.test(s);
 /** Media folder convention: <anime-slug>/episode-<number>/<quality>.(mp4|webm|mkv) */
 export async function getMediaServers(animeSlug: string | undefined, episodeSlug: string, title: string): Promise<EpisodeDetail["servers"]> {
   if (!animeSlug || !safe(animeSlug)) return [];
-  const number = title.match(/\bEpisode\s*([\d.]+)/i)?.[1] || episodeSlug.match(/(?:^|-)episode-([\d.]+)/i)?.[1];
+  const number =
+    title.match(/\bEpisode\s*([\d.]+)/i)?.[1] ||
+    episodeSlug.match(/(?:^|-)episode-([\d.]+)/i)?.[1] ||
+    (/\bmovie\b/i.test(title) || /-movie$/i.test(episodeSlug) ? "1" : undefined);
   if (!number || !/^\d+(?:\.\d+)?$/.test(number)) return [];
   const cleanSlug = animeSlug.replace(/^(kn|sh|od|op|yl)--/, "");
   let names: string[] = [];
