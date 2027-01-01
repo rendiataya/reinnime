@@ -54,7 +54,11 @@ type $T = cheerio.CheerioAPI;
  * Uses node:https instead of global fetch: Cloudflare on the source site challenges
  * undici's (fetch) TLS/HTTP fingerprint but lets the classic https client through.
  */
-function httpGet(url: string, redirects = 3, timeout = 15000): Promise<{ status: number; body: string }> {
+function httpGet(
+  url: string,
+  redirects = 3,
+  timeout = 15000,
+): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -67,7 +71,9 @@ function httpGet(url: string, redirects = 3, timeout = 15000): Promise<{ status:
         }
         const chunks: Buffer[] = [];
         res.on("data", (c) => chunks.push(c));
-        res.on("end", () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString("utf8") }));
+        res.on("end", () =>
+          resolve({ status: res.statusCode || 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }),
+        );
         res.on("error", reject);
       },
     );
@@ -299,10 +305,21 @@ export async function episodeThumbs(slugs: string[]): Promise<Record<string, str
 
 const DEAD_RE = /file (was )?(not found|deleted|removed)|video (not found|unavailable|has been removed)|no longer available|404 not found|file is no longer/i;
 
+/** True when response headers forbid third-party sites from embedding the URL in an iframe. */
+function blocksIframe(headers: Record<string, string | string[] | undefined>): boolean {
+  const str = (v: string | string[] | undefined) => (Array.isArray(v) ? v.join("; ") : v || "");
+  const xfo = str(headers["x-frame-options"]);
+  if (/\b(deny|sameorigin)\b/i.test(xfo)) return true;
+  const csp = str(headers["content-security-policy"]);
+  const fa = csp.match(/frame-ancestors\s+([^;]+)/i)?.[1]?.trim();
+  if (fa && !fa.includes("*")) return true;
+  return false;
+}
+
 /**
  * Server-side health check for an embed URL (cached 30 min). Returns false only when the
- * host clearly says the file is gone; timeouts/unknowns count as alive so we never hide a
- * working server. Player still has client-side fallback for anything this can't detect.
+ * host clearly says the file is gone or refuses third-party framing; timeouts/unknowns
+ * count as alive so we never hide a working server.
  */
 export const isEmbedAlive = (url: string) =>
   /\.(mp4|m3u8|webm)(\?|$)/i.test(url) ? Promise.resolve(true) : // never download video files here
@@ -312,6 +329,7 @@ export const isEmbedAlive = (url: string) =>
         const r = await httpGet(url, 3, 5000);
         if (r.status === 401 || r.status === 403 || r.status === 404 || r.status === 410) return false;
         if (r.status >= 500) return false;
+        if (blocksIframe(r.headers)) return false;
         // stub pages (e.g. OtakuDesu's broken "Test Otakudesu - 360p" player) have no player at all
         if (r.body.length < 600 && !/<(video|iframe|script|object|embed)\b/i.test(r.body)) return false;
         // not an HTML page at all (e.g. Oploverz' broken embeds that just return a jQuery file)
@@ -321,7 +339,7 @@ export const isEmbedAlive = (url: string) =>
         return true;
       }
     },
-    ["embed-alive-v2", url],
+    ["embed-alive-v3", url],
     { revalidate: 1800 },
   )();
 
@@ -958,7 +976,9 @@ const knEpisode = (slug: string) =>
           });
         }
       }
-      const servers = (await knPool(serverTasks)).filter((s): s is EpisodeDetail["servers"][number] => !!s);
+      const allServers = (await knPool(serverTasks)).filter((s): s is EpisodeDetail["servers"][number] => !!s);
+      // nova.storage forbids third-party iframe embedding (X-Frame-Options / frame-ancestors)
+      const servers = allServers.filter((s) => !/nova\.storage/i.test(s.url));
       if (!servers.length) throw new Error("kuronime: no playable mirror");
 
       // the download list of an episode points at the same hosts/qualities: reuse the URLs we
@@ -994,7 +1014,7 @@ const knEpisode = (slug: string) =>
         downloads,
       };
     },
-    ["kn-episode", slug],
+    ["kn-episode-v2", slug],
     { revalidate: 86400 },
   )();
 
